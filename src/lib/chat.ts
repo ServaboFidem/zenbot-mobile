@@ -1,0 +1,157 @@
+// The thread: a conversation record from the harness (GET /conversations/{id}) plus, for the reply being made, the
+// session's live events (GET /sessions/{id}/events). Pure, so it tests without a phone.
+
+import type { LedgerEvent } from './sse';
+
+export interface Attachment {
+  id: string;
+  title?: string;
+  name?: string;
+  kind?: string;
+  site?: boolean;
+  design?: string;
+  page?: string;
+  version?: number;
+}
+
+export interface FileRef {
+  id: string;
+  name: string;
+  kind: string;
+}
+
+export interface Exchange {
+  user: string;
+  session_id: string;
+  reply: string;
+  outcome: string; // pending|done|failed|stopped|interrupted|routed|edit
+  at: string;
+  attachments?: Attachment[];
+  files?: FileRef[];
+  answers_to?: string;
+  bot_name?: string;
+}
+
+export interface Conversation {
+  id: string;
+  owner: string;
+  exchanges: Exchange[];
+}
+
+export interface Step {
+  key: string;
+  tool: string;
+  detail: string;
+  done: boolean;
+  ok: boolean;
+}
+
+export interface Live {
+  steps: Step[];
+  /** The newest model text of this session; replies arrive a step at a time, not word by word. */
+  text: string;
+  /** The approval this session waits on, while it waits. */
+  approvalId: string | null;
+  approvalTitle: string;
+  /** Approvals this session asked for and the user decided: shown as muted lines. */
+  decided: { id: string; title: string; state: string }[];
+  error: string;
+  ended: boolean;
+  endState: string;
+}
+
+export const emptyLive = (): Live => ({
+  steps: [], text: '', approvalId: null, approvalTitle: '', decided: [], error: '', ended: false, endState: '',
+});
+
+/** One line for a tool call's arguments: its first string argument, else its keys. Shown in full, wrapped. */
+export function argLine(args: unknown): string {
+  if (!args || typeof args !== 'object') return '';
+  for (const v of Object.values(args as Record<string, unknown>)) if (typeof v === 'string' && v) return v.replace(/\s+/g, ' ');
+  return Object.keys(args as object).join(', ');
+}
+
+/** Folds one event into the live state. Unknown kinds change nothing. */
+export function fold(live: Live, e: LedgerEvent): Live {
+  const d = (e.data ?? {}) as Record<string, any>;
+  switch (e.kind) {
+    case 'turn': {
+      if (d.role !== 'assistant' || typeof d.content !== 'string' || !d.content.trim()) return live;
+      return { ...live, text: d.content };
+    }
+    case 'tool_start':
+      return {
+        ...live,
+        steps: [...live.steps, { key: e.id ?? `${live.steps.length}`, tool: String(d.tool ?? ''), detail: argLine(d.arguments), done: false, ok: true }],
+      };
+    case 'tool_call': {
+      const steps = [...live.steps];
+      const at = steps.findIndex(s => !s.done && s.tool === d.tool);
+      const done = { tool: String(d.tool ?? ''), detail: argLine(d.arguments), done: true, ok: d.ok !== false };
+      if (at >= 0) steps[at] = { ...steps[at], ...done };
+      else steps.push({ key: e.id ?? `${steps.length}`, ...done });
+      return { ...live, steps };
+    }
+    case 'approval_request':
+      return { ...live, approvalId: String(d.approval_id ?? ''), approvalTitle: String(d.title ?? '') };
+    case 'approval_decision': {
+      const id = String(d.approval_id ?? '');
+      return {
+        ...live,
+        approvalId: live.approvalId === id ? null : live.approvalId,
+        decided: [...live.decided, { id, title: live.approvalId === id ? live.approvalTitle : '', state: String(d.decision ?? '') }],
+      };
+    }
+    case 'error':
+      return { ...live, error: String(d.message ?? d.error ?? d.reason ?? 'error') };
+    case 'end':
+      return { ...live, ended: true, endState: String(e.state ?? '') };
+    default:
+      return live;
+  }
+}
+
+const NAMES: Record<string, string> = {
+  shell: 'ran a command',
+  attach_file: 'attached a file',
+  delegate: 'handed work to a coding agent',
+  recall: 'searched memory',
+  remember: 'saved to memory',
+};
+
+/** "3 steps · ran a command, files.read_file, …" */
+export function stepsSummary(steps: Step[]): string {
+  if (!steps.length) return '';
+  const running = steps.find(s => !s.done);
+  if (running) return `${NAMES[running.tool] ?? running.tool}…`;
+  const names = [...new Set(steps.map(s => NAMES[s.tool] ?? s.tool))];
+  const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ', …' : '');
+  return `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${shown}`;
+}
+
+/** The harness's note for a message ZenBot sent on: "(Sent to the room 'Holiday planning'.)" */
+export function routedNote(reply: string): string {
+  const m = /^\(Sent to (?:the room )?['"]?(.+?)['"]?\.\)$/.exec(reply.trim());
+  return m ? `ZenBot handed this to ${m[1]}` : reply.replace(/^\(|\)$/g, '');
+}
+
+export type AttachmentShape = 'picture' | 'page' | 'design' | 'file';
+
+const PAGE = /\.(html?|xhtml?|xht|shtml|xml|svgz?|mht|mhtml)$/i; // api.CLOSED_SUFFIXES: pages stay closed
+const PICTURE = /\.(png|jpe?g|webp|gif)$/i;
+
+export function attachmentShape(a: Attachment): AttachmentShape {
+  if (a.site || a.design) return 'design';
+  const name = a.name || a.title || '';
+  if (PAGE.test(name)) return 'page';
+  if (PICTURE.test(name) || a.kind === 'image') return 'picture';
+  return 'file';
+}
+
+/** The user's message as it reads in the thread: a form's answers stay as sent. */
+export const userText = (ex: Exchange) => ex.user;
+
+/** Whether a finished exchange's question form is still live: only on the newest exchange, while nothing runs. */
+export function formLive(exchanges: Exchange[], index: number, busy: boolean): boolean {
+  return !busy && index === exchanges.length - 1 && exchanges[index].outcome === 'done';
+}

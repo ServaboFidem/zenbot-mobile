@@ -1,0 +1,82 @@
+// The root: the app's state, then one stack whose screens depend on where this phone stands: not paired, just
+// paired, signed out, or ready. Over the ready screens sit the banner, the toast and the full-screen system states.
+import { Stack, router } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ApprovalBanner, StartingScreen, Toast, UnreachableScreen } from '@/components/overlays';
+import { useTheme } from '@/lib/theme';
+import { machineOf } from '@/lib/pairing';
+import { AppProvider, useApp } from '@/state/app';
+import { ChatProvider } from '@/state/chat';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const ENTRY = { unpaired: '/welcome', paired: '/paired', signedOut: '/signed-out', ready: '/' } as const;
+
+function Root() {
+  const t = useTheme();
+  const { status, connection, loadedAt, pairing } = useApp();
+  useEffect(() => {
+    if (status === 'loading') return;
+    // each state has one first screen; the guards alone would land on whichever screen the router picks
+    router.replace(ENTRY[status]);
+    SplashScreen.hideAsync().catch(() => {});
+  }, [status]);
+  if (status === 'loading') return null;
+  const ready = status === 'ready';
+  const blocking = ready && (connection === 'starting' || (connection === 'unreachable' && !loadedAt));
+  return (
+    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+      <StatusBar style={t.dark ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.canvas } }}>
+        <Stack.Protected guard={status === 'unpaired'}>
+          <Stack.Screen name="welcome" />
+          <Stack.Screen name="scan" />
+          <Stack.Screen name="pair" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'paired'}>
+          <Stack.Screen name="paired" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'signedOut'}>
+          <Stack.Screen name="signed-out" />
+        </Stack.Protected>
+        <Stack.Protected guard={ready}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="approval/[id]" />
+          <Stack.Screen name="thread" />
+        </Stack.Protected>
+      </Stack>
+      {blocking && (
+        <View style={{ position: 'absolute', inset: 0, zIndex: 10 }}>
+          {connection === 'starting' ? <StartingScreen /> : <UnreachableScreen machine={pairing ? machineOf(pairing.host) : 'your computer'} />}
+        </View>
+      )}
+      {ready && !blocking && <ApprovalBanner />}
+      <Toast />
+    </View>
+  );
+}
+
+/** Chat state belongs to one pairing: a new or forgotten pairing starts it afresh, and its stream stops. */
+function PairedChat() {
+  const { pairing } = useApp();
+  return (
+    <ChatProvider key={pairing ? `${pairing.host}/${pairing.phoneId}` : 'none'}>
+      <Root />
+    </ChatProvider>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <AppProvider>
+        <PairedChat />
+      </AppProvider>
+    </SafeAreaProvider>
+  );
+}

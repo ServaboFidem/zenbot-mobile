@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "OpenZenBot",
+    "slug": "zenbot-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "openzenbot",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "dev.openzenbot.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#f5f5f5",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 96,
+          "dark": {
+            "backgroundColor": "#141414"
+          }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "OpenZenBot uses the camera to scan the pairing code on your computer.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
