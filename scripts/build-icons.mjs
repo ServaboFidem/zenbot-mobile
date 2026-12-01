@@ -9,7 +9,7 @@ const NAMES = [
   'chevron_down', 'chevron_up', 'add', 'send:filled', 'stop:filled', 'attach', 'copy', 'wrench', 'checkmark',
   'checkmark_circle', 'dismiss', 'dismiss_circle', 'clock', 'lock_closed', 'camera_off', 'qr_code',
   'plug_disconnected', 'arrow_clockwise', 'document', 'image', 'code', 'design_ideas', 'compose',
-  'people_community', 'music_note_2', 'brain_circuit', 'settings', 'phone', 'search', 'play', 'subtract', 'weather_rain', 'warning', 'info', 'open', 'location', 'arrow_sync', 'delete', 'edit',
+  'people_community', 'music_note_2', 'brain_circuit', 'settings', 'phone', 'search', 'play', 'subtract', 'weather_rain', 'warning', 'info', 'open', 'location', 'arrow_sync', 'delete', 'edit', 'pause:filled', 'play:filled', 'previous:filled', 'next:filled', 'speaker_2', 'record',
 ];
 
 const require = createRequire(import.meta.url);

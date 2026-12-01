@@ -174,3 +174,15 @@ export function NavRow({ icon, title, note, onPress }: { icon: IconName; title: 
     </Pressable>
   );
 }
+
+/** An underline tab (Events, Music): 44 px tall, the chosen one in brand text with a 2 px brand line. */
+export function Underline({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={onPress}
+      style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderBottomWidth: 2, marginBottom: -1,
+        borderBottomColor: on ? t.brandFill : 'transparent' }}>
+      <Text style={{ fontSize: 15, color: on ? t.brandText : t.muted, fontWeight: on ? '600' : '400' }}>{label}</Text>
+    </Pressable>
+  );
+}

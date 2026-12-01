@@ -10,7 +10,7 @@ import { ForYou } from '@/components/ForYou';
 import { Icon } from '@/components/Icon';
 import { DayView } from '@/components/DayView';
 import { MainScreen } from '@/components/overlays';
-import { IconButton, T } from '@/components/ui';
+import { IconButton, T, Underline } from '@/components/ui';
 import { agendaDays, rowTimes, shown, syncLine } from '@/lib/calendar';
 import { dayHeading, localZone, todayKey, type CalEvent, type DayKey } from '@/lib/dates';
 import { asEvent, type HeldState } from '@/lib/outbox';
@@ -91,17 +91,6 @@ export default function EventsScreen() {
       </ScrollView>
       )}
     </MainScreen>
-  );
-}
-
-function Underline({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={onPress}
-      style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderBottomWidth: 2, marginBottom: -1,
-        borderBottomColor: on ? t.brandFill : 'transparent' }}>
-      <Text style={{ fontSize: 15, color: on ? t.brandText : t.muted, fontWeight: on ? '600' : '400' }}>{label}</Text>
-    </Pressable>
   );
 }
 
