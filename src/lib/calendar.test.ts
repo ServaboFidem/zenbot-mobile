@@ -1,0 +1,114 @@
+import {
+  AGENDA_DAYS, baseRange, canPush, covers, eventsPath, goesToGoogle, googleLine, readOnlyReason, shown, syncLine,
+  type CalStatus, type Calendar,
+} from './calendar';
+import type { CalEvent } from './dates';
+
+const status = (over: Partial<{ state: string; can_write: boolean; on: boolean; dest: string; running: boolean; last: string; error: string }> = {}): CalStatus => {
+  const o = { state: 'connected', can_write: true, on: true, dest: 'primary', running: false, last: '', error: '', ...over };
+  return {
+    google: { state: o.state, can_write: o.can_write },
+    push: { on: o.on, destination: o.dest },
+    sync: { running: o.running, last: o.last, error: o.error },
+  };
+};
+const ev = (over: Partial<CalEvent> = {}): CalEvent => ({
+  id: 'e1', title: 't', location: '', description: '', all_day: false, start: '2026-12-02T10:00:00Z', end: '2026-12-02T11:00:00Z',
+  tz: 'UTC', origin: 'local', calendar_id: 'c1', calendar_name: 'Main', series_id: '', editable: true, google_id: '', dirty: false,
+  push_error: '', ...over,
+});
+const cal = (over: Partial<Calendar> = {}): Calendar => ({ id: 'c1', name: 'Main', visible: true, writable: true, source: 'google', ...over });
+
+describe('ranges', () => {
+  it('baseRange', () => {
+    expect(AGENDA_DAYS).toBe(60);
+    expect(baseRange('2026-12-02')).toEqual({ start: '2026-11-29', end: '2027-01-31' });
+  });
+  it('covers', () => {
+    const r = { start: '2026-11-29', end: '2027-01-31' };
+    expect(covers(r, { start: '2026-11-29', end: '2026-12-07' })).toBe(true);
+    expect(covers(r, { start: '2026-11-28', end: '2026-12-07' })).toBe(false);
+    expect(covers(r, { start: '2027-01-25', end: '2027-02-01' })).toBe(false);
+  });
+  it('eventsPath', () => {
+    expect(eventsPath({ start: '2026-11-29', end: '2027-01-31' })).toBe('/calendar/events?start=2026-11-29&end=2027-01-31');
+  });
+});
+
+describe('shown', () => {
+  it('drops hidden calendars and keeps unknown ones', () => {
+    const events = [ev({ id: 'a', calendar_id: 'c1' }), ev({ id: 'b', calendar_id: 'c2' }), ev({ id: 'c', calendar_id: 'zz' })];
+    const out = shown(events, [cal(), cal({ id: 'c2', visible: false })]);
+    expect(out.map((e) => e.id)).toEqual(['a', 'c']);
+  });
+});
+
+describe('canPush', () => {
+  it('is true when everything holds', () => expect(canPush(status())).toBe(true));
+  it('is false with no status', () => expect(canPush(null)).toBe(false));
+  it('is false when not connected', () => expect(canPush(status({ state: 'needs_reconnect' }))).toBe(false));
+  it('is false without write access', () => expect(canPush(status({ can_write: false }))).toBe(false));
+  it('is false when push is off', () => expect(canPush(status({ on: false }))).toBe(false));
+  it('is false with no destination', () => expect(canPush(status({ dest: '' }))).toBe(false));
+});
+
+describe('syncLine', () => {
+  it('connected with a time', () => {
+    expect(syncLine(status({ last: '2026-12-02T09:40:00Z' }), 'UTC')).toBe('Synced with Google · 9:40 AM');
+  });
+  it('connected with no time', () => expect(syncLine(status())).toBe('Synced with Google'));
+  it('running', () => expect(syncLine(status({ running: true }))).toBe('Syncing with Google…'));
+  it('needs_reconnect', () => {
+    expect(syncLine(status({ state: 'needs_reconnect' }))).toBe('Google needs you to sign in again on your computer.');
+  });
+  it('error', () => expect(syncLine(status({ error: 'network' }))).toBe('Google sync failed. See your computer.'));
+  it('disconnected', () => {
+    expect(syncLine(status({ state: 'disconnected' }))).toBe('');
+    expect(syncLine(null)).toBe('');
+  });
+});
+
+describe('goesToGoogle', () => {
+  it('both lines', () => {
+    expect(goesToGoogle(status())).toBe('Goes to Google too.');
+    expect(goesToGoogle(status({ on: false }))).toBe("Stays on your computer's calendar.");
+  });
+});
+
+describe('googleLine', () => {
+  it('pulled', () => {
+    expect(googleLine(ev({ origin: 'google', calendar_name: 'Work' }), status())).toEqual({ text: 'From Google · Work', error: '' });
+  });
+  it('on Google', () => {
+    expect(googleLine(ev({ google_id: 'g1' }), status())).toEqual({ text: 'On Google', error: '' });
+  });
+  it('dirty while canPush', () => {
+    expect(googleLine(ev({ google_id: 'g1', dirty: true }), status())).toEqual({ text: 'Not yet on Google', error: '' });
+  });
+  it('no google_id while canPush shows push_error', () => {
+    expect(googleLine(ev({ push_error: 'rate' }), status())).toEqual({ text: 'Not yet on Google', error: 'rate' });
+  });
+  it('local while not canPush', () => {
+    expect(googleLine(ev({ push_error: 'rate' }), status({ on: false }))).toEqual({ text: "On your computer's calendar only", error: '' });
+    expect(googleLine(ev(), null).text).toBe("On your computer's calendar only");
+  });
+});
+
+describe('readOnlyReason', () => {
+  const e = ev({ origin: 'google' });
+  it('repeating wins over a read-only calendar', () => {
+    expect(readOnlyReason(ev({ origin: 'google', series_id: 's' }), status(), [cal({ writable: false })]))
+      .toBe('A repeating event changes in Google Calendar.');
+  });
+  it('read-only calendar', () => {
+    expect(readOnlyReason(e, status(), [cal({ writable: false })])).toBe('This calendar is read-only on Google.');
+  });
+  it('reconnect', () => {
+    expect(readOnlyReason(e, status({ state: 'needs_reconnect' }), [cal()]))
+      .toBe('Google needs you to sign in again on your computer before this can change.');
+  });
+  it('fallback', () => {
+    expect(readOnlyReason(e, status({ on: false }), [cal()]))
+      .toBe('This event comes from Google. To change it here, turn on sending to Google on your computer.');
+  });
+});
