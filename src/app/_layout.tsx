@@ -54,6 +54,8 @@ function Root() {
           <Stack.Screen name="event/edit" />
           <Stack.Screen name="discover/[id]" />
           <Stack.Screen name="knowledge" />
+          <Stack.Screen name="routines/index" />
+          <Stack.Screen name="routines/edit" />
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/phone" />
         </Stack.Protected>

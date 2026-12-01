@@ -20,6 +20,8 @@ export interface Bot {
   closed?: boolean;
   narrates?: boolean;
   tunes_skills?: boolean;
+  /** The slugs of the skills attached to it. */
+  skills?: string[];
 }
 
 /** A bot the phone can chat with: not one that is asked directly by the harness, closed, or a design studio. */

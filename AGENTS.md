@@ -42,8 +42,13 @@ contract this app is built against. The design the app follows is the Claude Des
   listing's page and Add to calendar. Adding needs the computer (it checks the times against its own copy of the
   listing and keeps one calendar event per listing), so nothing from discovery is held on the phone. When discovery
   isn't set up on the computer, both tabs say to set it up there.
-- **More.** Knowledge and Settings; Music, Routines and Rooms listed dimmed ("Not on the phone yet"); the note that
+- **More.** Routines, Knowledge and Settings; Music and Rooms listed dimmed ("Not on the phone yet"); the note that
   the design studio lives on the computer; and this phone's row, which opens Settings › Phone.
+- **Routines.** What the computer's scheduler runs: each card has its schedule in words, bot and skill, the next and
+  last run, an Enabled switch and Run now ("Running…" while the computer says a run is going). New and Edit open an
+  editor: name, bot, one of that bot's attached skills, and a schedule (weekly on chosen days, daily, or every N hours,
+  1 to 168), with the sentence it makes. A routine another part of ZenBot manages keeps its bot and skill. Delete asks
+  first. Times are the computer's clock; the next run shown is the computer's.
 - **Knowledge.** What ZenBot remembers in shared memory (the desktop's Settings > Memory list), grouped Preferences
   and About you, with search and Forget after a confirmation. Each fact says where it came from in words, never its
   source id, page address or path.
@@ -51,7 +56,7 @@ contract this app is built against. The design the app follows is the Claude Des
   this phone off too), the paired phones with Revoke on every other one, Sign out of this phone and Sign out all
   phones. Settings lists only this panel so far.
 
-Not built yet: Music, Routines, Rooms, the other Settings panels, the design studio (the phone says to open them on
+Not built yet: Music, Rooms, run history (a card shows the last run only), the other Settings panels, the design studio (the phone says to open them on
 the computer), attaching files, push notifications, iOS.
 
 ## Commands
@@ -94,11 +99,12 @@ Run typecheck, lint and tests before calling any change done.
 | `src/state/app.tsx` | `AppProvider`, `useApp`, `usePending`: the pairing, `status`, `connection`, the warm-up, the approvals poll, `decide`, the toast, and `load(c => ...)`, the way screens call the harness. |
 | `src/state/calendar.tsx` | `CalendarProvider`, `useCalendar`: the calendars, the events read for a range, `refresh`, `sync`, `save`, `remove`, and the held-event queue (`flush` when the computer is reachable). |
 | `src/state/discover.tsx` | `DiscoverProvider`, `useDiscover` (below `CalendarProvider`, keyed per pairing): the discovery status and newest digest (cached), the pool (not cached: up to 5,000 rows), watching a scout run or a read, `run`, `refreshPool`, `addCard`, `dismiss`, `addEvent`. |
+| `src/app/routines/` | `index.tsx` the list (read every 15 s while open, 4 s while a run is going), `edit.tsx` new and edit (`?id=`). |
 | `src/app/knowledge.tsx`, `src/app/settings/` | Knowledge; Settings (`index.tsx`, the panel list) and Settings › Phone (`phone.tsx`). |
 | `src/app/discover/` | `[id].tsx` one event from All events, read with `GET /discover/events/{id}`. |
 | `src/app/event/` | `[id].tsx` the event's detail (Edit, Delete after a confirm); `edit.tsx` the editor for a new or existing event or a held one. |
 | `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, each bot's current conversation, the one reply being made (`running`, followed with `expo/fetch`), `send`, `stop`. It lives above the screens so a reply keeps being followed when the thread is left. |
-| `src/lib/` | Pure modules, each with a test where it has logic: `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice); discovery's: `discover.ts` (the times sent when a listing is added, how a listing's time and place read, the link rule, the FindLocal credit, watching a scout run, filtering the pool; a port of the desktop's `src/gui/events/discover.js` and `all-events.js`); `phones.ts` (the paired phones and the reach line, their dates), `knowledge.ts` (facts: grouping, search, where each came from). |
+| `src/lib/` | Pure modules, each with a test where it has logic: `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice); discovery's: `discover.ts` (the times sent when a listing is added, how a listing's time and place read, the link rule, the FindLocal credit, watching a scout run, filtering the pool; a port of the desktop's `src/gui/events/discover.js` and `all-events.js`); `phones.ts` (the paired phones and the reach line, their dates), `knowledge.ts` (facts: grouping, search, where each came from), `routines.ts` (the schedule in words, the card lines, the editor's checks and body, a bot's skills; in part a port of the desktop's `routine-schedule.js`). |
 | `src/components/` | `ui.tsx` (the building blocks: `T`, `Screen`, `Card`, `Button`, `BackHeader`...), `overlays.tsx`, `HoldToApprove.tsx`, `Markdown.tsx`, `QuestionFormCard.tsx`, `Icon.tsx`, `names.ts`, `DayView.tsx` (the Day grid), `Sheet.tsx` (`ConfirmSheet`, the bottom confirm for delete, discard, back and "Did you sign up?"), `ForYou.tsx` and `AllEvents.tsx` (the two discovery tabs). |
 | `scripts/build-icons.mjs` | Writes `src/lib/icon-paths.ts` from `@fluentui/svg-icons` (a dev dependency; the output is committed). |
 | `assets/images/` | Icons, splash, the ensō. The app icon is the ZenBot logo (`src/assets/zenbot-logo.png` in the parent repo) on white: `icon.png` at 84% of the square, `android-icon-foreground.png` at 48% so a round launcher mask keeps the whole logo; no monochrome (themed) icon yet. |
@@ -124,7 +130,7 @@ Imports use the `@/` alias for `src/`.
 - Routes the app uses: `/phones/pair`, `/health`, `/warmup`, `/approvals`, `/approvals/{id}/decide {approved}`,
   `/orchestrate {text, new_topic}`, `/bots`, `/bots/{id}/tasks {task, conversation_id?, answers_to?}`,
   `/bots/{id}/conversations`, `/conversations/{id}`, `/sessions`, `/sessions/{id}`, `/sessions/{id}/stop`,
-  `/sessions/{id}/events`, `/morning/agenda`, `/morning/forecast`, `/calendar/events?start=&end=` (GET), `/calendar/events` (POST) and `/calendar/events/{id}` (PUT, DELETE), `/calendar/calendars`, `/calendar/status`, `/calendar/sync`, `/conversations/{c}/attachments/{a}?w=960`, `/discover/status`, `/discover/digests?limit=5`, `/discover/run`, `/discover/cards/{id}/add {start, end}`, `/discover/cards/{id}/dismiss`, `/discover/images/{card}`, `/discover/events`, `/discover/events/{id}`, `/discover/events/{id}/image`, `/discover/events/{id}/add {start, end}`, `/discover/refresh`, `/phones` (GET), `/phones/{id}` (DELETE), `/phones/revoke-all`, `/tailscale/status`, `/memory?namespace=shared` (GET), `/memory/{id}` (DELETE).
+  `/sessions/{id}/events`, `/morning/agenda`, `/morning/forecast`, `/calendar/events?start=&end=` (GET), `/calendar/events` (POST) and `/calendar/events/{id}` (PUT, DELETE), `/calendar/calendars`, `/calendar/status`, `/calendar/sync`, `/conversations/{c}/attachments/{a}?w=960`, `/discover/status`, `/discover/digests?limit=5`, `/discover/run`, `/discover/cards/{id}/add {start, end}`, `/discover/cards/{id}/dismiss`, `/discover/images/{card}`, `/discover/events`, `/discover/events/{id}`, `/discover/events/{id}/image`, `/discover/events/{id}/add {start, end}`, `/discover/refresh`, `/phones` (GET), `/phones/{id}` (DELETE), `/phones/revoke-all`, `/tailscale/status`, `/memory?namespace=shared` (GET), `/memory/{id}` (DELETE), `/routines` (GET, POST), `/routines/{id}` (PUT, DELETE), `/routines/{id}/run`, `/routines/store`, `/skills`.
 - `/orchestrate` answers an outcome: `task` (follow its session), `room` (say it went to a room; rooms aren't on the
   phone yet) or `studio` (the phone itself posts the task to `bot_id` with `conversation_id`, then says to follow it on
   the computer).
@@ -176,6 +182,10 @@ Imports use the `@/` alias for `src/`.
   `Sign in required.` counts, and so does a 500, which means the revoke held but the list could not be saved). While
   the computer can't be reached, nothing is forgotten, so no credential stays live there that the phone no longer
   holds. Reach ZenBot from your phone is never switched from the phone.
+- **Routines follow the computer.** The interval is in hours (1 to 168), as the computer stores it, not the design's
+  minutes. The phone never works out a next run itself; it shows the computer's `next_run`. A save sends the whole
+  routine (`PUT` replaces it) and keeps `managed_by`; the computer checks it again (the skill must be attached to the
+  bot) and its sentence is shown as it comes. The narrator and SkillTuner are not offered as a routine's bot.
 - **Facts are plain text**, and Forget needs the computer: nothing is forgotten on the phone alone.
 - **Edit and Delete** need the computer reachable and the event `editable` (the harness says so); never offer them
   from the cache alone.
@@ -206,6 +216,12 @@ grouped with search and Forget (one `DELETE /memory/{id}`), the Phone panel with
 of another phone, and Sign out of this phone ending on the Signed out screen after the stand-in's 401. Not seen: Sign
 out all phones, a 500 from a revoke, a damaged phones list, a bot's name on a fact (the stand-in listed no bots), the
 can't-reach states, and anything against a real harness.
+
+Routines ran on the emulator against a stand-in (2026-12-01): the list with a managed and a plain routine, the switch
+(one `PUT` with the whole routine), Run now turning into Running…, a new routine (bot chips changing the skills, days,
+the every-N-hours stepper shown, the schedule sentence, one `POST`), a managed routine's editor without bot and skill,
+the discard sheet, and Delete after its confirmation. Not seen: the time picker, a refused save's sentence, a read-only
+routines file, a schedule error on a card, the can't-reach states, and anything against a real harness.
 
 The harness's Tailscale side has not been seen to fail on a real phone. The signed-out screen has run only in its
 unit tests. `react-native-reanimated`, `react-native-worklets` and
