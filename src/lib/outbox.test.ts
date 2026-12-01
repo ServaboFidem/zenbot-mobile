@@ -34,6 +34,16 @@ test('matchSent', () => {
   expect(matchSent(held('a'), live({ title: 'Other' }))).toBe(false);
   expect(matchSent(held('a'), live({ end: '2026-12-02T19:00:00Z' }))).toBe(false);
 });
+test('matchSent strips titles as the harness does (Python str.strip)', () => {
+  const with_ = (title: string): Held => ({ ...held('a'), body: { ...body, title } });
+  const live = (title: string) => [{ ...asEvent(held('a')), title }] as CalEvent[];
+  // the harness stored "Lunch" for a title that ended in NEL, a file separator or an ideographic space
+  for (const end of ['\x85', '\x1c', '\x1f', '\u3000', '\u00a0', ' \t\n']) expect(matchSent(with_('Lunch' + end), live('Lunch'))).toBe(true);
+  expect(matchSent(with_('\x1eLunch\u2029'), live('Lunch'))).toBe(true);
+  // not whitespace to Python: kept
+  expect(matchSent(with_('Lunch\ufeff'), live('Lunch'))).toBe(false);
+  expect(matchSent(with_('Lunch\u200b'), live('Lunch'))).toBe(false);
+});
 test('asEvent', () => {
   const e = asEvent(held('a', 'refused', 'No'));
   expect(e).toMatchObject({ id: 'held:a', editable: false, origin: 'local', held: 'refused', heldError: 'No', title: 'Lunch' });

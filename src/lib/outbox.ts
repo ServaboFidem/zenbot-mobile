@@ -79,9 +79,17 @@ export const edit = (items: Held[], id: string, body: EventBody): Held[] =>
 
 export const discard = (items: Held[], id: string): Held[] => items.filter(h => h.id !== id);
 
+// Python's whitespace (str.isspace), which the harness strips from a title before storing it. JS's \s differs: it
+// lacks \x1c-\x1f and \x85 and has \ufeff.
+const PY_SPACE = '\\t\\n\\x0b\\x0c\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+const PY_STRIP = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, 'g');
+export const pyStrip = (s: string): string => s.replace(PY_STRIP, '');
+
 // `live` must be harness events only, never asEvent output.
-export const matchSent = (h: Held, live: CalEvent[]): boolean =>
-  live.some(e => e.title === h.body.title && e.all_day === h.body.all_day && e.start === h.body.start && e.end === h.body.end);
+export const matchSent = (h: Held, live: CalEvent[]): boolean => {
+  const title = pyStrip(h.body.title);
+  return live.some(e => pyStrip(e.title) === title && e.all_day === h.body.all_day && e.start === h.body.start && e.end === h.body.end);
+};
 
 export function asEvent(h: Held): CalEvent & { held: HeldState; heldError: string } {
   return {
