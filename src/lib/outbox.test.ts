@@ -48,9 +48,8 @@ test('storage', async () => {
 });
 
 test('writeOutbox returns false when the store fails', async () => {
-  const spy = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('full'));
+  jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('full'));
   expect(await writeOutbox('a', [held('x')])).toBe(false);
-  spy.mockRestore();
   expect(await writeOutbox('a', [held('x')])).toBe(true);
 });
 test('edit keeps a checking item checking', () => {
