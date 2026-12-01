@@ -11,6 +11,7 @@ import { ApprovalBanner, StartingScreen, Toast, UnreachableScreen } from '@/comp
 import { useTheme } from '@/lib/theme';
 import { machineOf } from '@/lib/pairing';
 import { AppProvider, useApp } from '@/state/app';
+import { CalendarProvider } from '@/state/calendar';
 import { ChatProvider } from '@/state/chat';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -48,6 +49,8 @@ function Root() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="approval/[id]" />
           <Stack.Screen name="thread" />
+          <Stack.Screen name="event/[id]" />
+          <Stack.Screen name="event/edit" />
         </Stack.Protected>
       </Stack>
       {blocking && (
@@ -61,12 +64,15 @@ function Root() {
   );
 }
 
-/** Chat state belongs to one pairing: a new or forgotten pairing starts it afresh, and its stream stops. */
+/** Chat and calendar state belong to one pairing: a new or forgotten pairing starts them afresh, and its stream stops. */
 function PairedChat() {
   const { pairing } = useApp();
+  const key = pairing ? `${pairing.host}/${pairing.phoneId}` : 'none';
   return (
-    <ChatProvider key={pairing ? `${pairing.host}/${pairing.phoneId}` : 'none'}>
-      <Root />
+    <ChatProvider key={key}>
+      <CalendarProvider key={key}>
+        <Root />
+      </CalendarProvider>
     </ChatProvider>
   );
 }

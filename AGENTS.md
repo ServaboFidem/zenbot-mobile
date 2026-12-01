@@ -21,8 +21,20 @@ contract this app is built against. The design the app follows is the Claude Des
 - **Chat.** ZenBot's messages go through `/orchestrate` like the desktop's; other bots get `/bots/{id}/tasks`
   directly. A reply is followed live from the session's event stream.
 
-Not built yet: rooms and the design studio (the phone says to open them on the computer), the design's Calendar and
-More tabs (three tabs of five), attaching files, push notifications, iOS.
+- **Events.** The computer's calendar, as an Agenda (days with events, from today) and a Day view (a time grid). Open
+  an event for its detail; Edit and Delete work only when the computer can be reached and the harness says the event
+  is `editable`. New events can be added and existing ones edited in an editor with native date and time pickers. Pull
+  to refresh reads the calendar again and asks the harness to sync with Google (`POST /calendar/sync`, which waits for
+  Google's whole run, so it has a 60 s timeout of its own).
+- **Held events.** A new event made while the computer can't be reached is kept on the phone (the outbox) and shown
+  in the agenda marked as waiting. It is sent when the computer is reachable again. A held event can be edited or
+  discarded while it waits; one the harness refused shows the harness's sentence and can be edited or discarded. A
+  held event whose send may have reached the computer (a request that left but got no answer: `checking`) can't be
+  edited until the computer is back: it is first looked for there, and sent again only if it isn't found. Discarding
+  it on the phone doesn't remove a copy that did land.
+
+Not built yet: For you and All events (event discovery), the More tab, rooms and the design studio (the phone says to
+open them on the computer), attaching files, push notifications, iOS.
 
 ## Commands
 
@@ -32,6 +44,7 @@ npm run typecheck        # tsc --noEmit
 npm run lint             # expo lint
 npm test                 # jest (the pure modules in src/lib)
 npm run android          # expo run:android: builds the debug app and installs it on the running emulator or phone
+                         # (needs ANDROID_HOME=$HOME/Android/Sdk when the SDK isn't found)
 npm start                # Metro only, for an app already installed
 npm run icons            # regenerate src/lib/icon-paths.ts after changing NAMES in scripts/build-icons.mjs
 npx expo install <pkg>   # add a dependency; never npm install <pkg>, which skips SDK-compatible versions
@@ -59,11 +72,13 @@ Run typecheck, lint and tests before calling any change done.
 | Path | What |
 | --- | --- |
 | `src/app/` | Expo Router routes, one file a screen. `_layout.tsx` is the root: `SafeAreaProvider` > `AppProvider` > `ChatProvider` (remounted with a key per pairing), a `Stack` with one `Stack.Protected` group per status (`unpaired`: welcome, scan, pair; `paired`; `signedOut`; `ready`: `(tabs)`, `approval/[id]`, `thread`), and the `ENTRY` map that sends each status to its first screen. Over the ready screens: the approval banner, the toast and the starting and can't-reach screens. |
-| `src/app/(tabs)/` | Home (`index.tsx`), Chat, Approvals, with a custom tab bar (`_layout.tsx`: the approvals badge and the working strip). |
+| `src/app/(tabs)/` | Home (`index.tsx`), Chat, Approvals, Events (`events.tsx`: Agenda and Day), with a custom tab bar (`_layout.tsx`: the approvals badge and the working strip). |
 | `src/state/app.tsx` | `AppProvider`, `useApp`, `usePending`: the pairing, `status`, `connection`, the warm-up, the approvals poll, `decide`, the toast, and `load(c => ...)`, the way screens call the harness. |
+| `src/state/calendar.tsx` | `CalendarProvider`, `useCalendar`: the calendars, the events read for a range, `refresh`, `sync`, `save`, `remove`, and the held-event queue (`flush` when the computer is reachable). |
+| `src/app/event/` | `[id].tsx` the event's detail (Edit, Delete after a confirm); `edit.tsx` the editor for a new or existing event or a held one. |
 | `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, each bot's current conversation, the one reply being made (`running`, followed with `expo/fetch`), `send`, `stop`. It lives above the screens so a reply keeps being followed when the thread is left. |
-| `src/lib/` | Pure modules, each with a test where it has logic: `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated). |
-| `src/components/` | `ui.tsx` (the building blocks: `T`, `Screen`, `Card`, `Button`, `BackHeader`...), `overlays.tsx`, `HoldToApprove.tsx`, `Markdown.tsx`, `QuestionFormCard.tsx`, `Icon.tsx`, `names.ts`. |
+| `src/lib/` | Pure modules, each with a test where it has logic: `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice). |
+| `src/components/` | `ui.tsx` (the building blocks: `T`, `Screen`, `Card`, `Button`, `BackHeader`...), `overlays.tsx`, `HoldToApprove.tsx`, `Markdown.tsx`, `QuestionFormCard.tsx`, `Icon.tsx`, `names.ts`, `DayView.tsx` (the Day grid), `Sheet.tsx` (`ConfirmSheet`, the bottom confirm for delete, discard and back). |
 | `scripts/build-icons.mjs` | Writes `src/lib/icon-paths.ts` from `@fluentui/svg-icons` (a dev dependency; the output is committed). |
 | `assets/images/` | Icons, splash, the ensō. The launcher icon is still Expo's placeholder. |
 | `android/` | Generated by `expo run:android` (continuous native generation) and git-ignored. Never edit it: configure native behaviour in `app.json` and config plugins. |
@@ -88,7 +103,7 @@ Imports use the `@/` alias for `src/`.
 - Routes the app uses: `/phones/pair`, `/health`, `/warmup`, `/approvals`, `/approvals/{id}/decide {approved}`,
   `/orchestrate {text, new_topic}`, `/bots`, `/bots/{id}/tasks {task, conversation_id?, answers_to?}`,
   `/bots/{id}/conversations`, `/conversations/{id}`, `/sessions`, `/sessions/{id}`, `/sessions/{id}/stop`,
-  `/sessions/{id}/events`, `/morning/agenda`, `/morning/forecast`, `/conversations/{c}/attachments/{a}?w=960`.
+  `/sessions/{id}/events`, `/morning/agenda`, `/morning/forecast`, `/calendar/events?start=&end=` (GET), `/calendar/events` (POST) and `/calendar/events/{id}` (PUT, DELETE), `/calendar/calendars`, `/calendar/status`, `/calendar/sync`, `/conversations/{c}/attachments/{a}?w=960`.
 - `/orchestrate` answers an outcome: `task` (follow its session), `room` (say it went to a room; rooms aren't on the
   phone yet) or `studio` (the phone itself posts the task to `bot_id` with `conversation_id`, then says to follow it on
   the computer).
@@ -117,6 +132,19 @@ Imports use the `@/` alias for `src/`.
   - don't `setState` inside an effect to reset state when something changes: remount the component with a `key`
     (as `_layout.tsx` does for `ChatProvider`);
   - an `eslint-disable` needs a comment saying why it is safe (there is one, in `state/app.tsx`).
+- **Calendar times** are the desktop's: a timed event is UTC instants (`YYYY-MM-DDTHH:MM:SSZ`) plus `tz`, an IANA
+  name; an all-day event is dates with the end exclusive. The phone turns a wall-clock time into an instant itself,
+  with `Intl` (`dates.ts`, a port of the desktop's `dates.js`: keep the two in step). An edit keeps the event's own
+  `tz`. Hermes honours `Intl` `timeZone` (checked on the emulator).
+- **Calendar text is plain.** Titles, locations and descriptions are written by anyone who invites the owner: show
+  them as text, never as links or Markdown.
+- **The outbox** lives under `openzenbot.outbox`, not under the cache's prefix (sign-out clears the cache, and the
+  signed-out screen still counts unsent events), and is tied to the pairing's host: another host sees none of it.
+  A held event is marked `checking` before its POST is sent, and `flush` looks for it on the computer before any
+  resend, so it is never sent twice; if the answer was lost, the next flush finds it. A `checking` item can't be
+  edited. A failed outbox write is shown, never hidden.
+- **Edit and Delete** need the computer reachable and the event `editable` (the harness says so); never offer them
+  from the cache alone.
 - Colours, spacing and motion come from `useTheme()` and `theme.ts` (the handoff's tokens, light and dark). Text is
   plain language in the design's words; keep new copy in that voice.
 - Icons are Fluent System Icons through `<Icon name=...>`; to add one, add it to `NAMES` and run `npm run icons`.
@@ -127,10 +155,13 @@ Imports use the `@/` alias for `src/`.
 
 ## Not verified yet
 
-The app has run on the emulator only as far as the first-run screens: Welcome, the camera refusal, typing the code,
-and a pairing attempt that cannot reach the computer. No phone has paired with a real harness, and the harness's
-Tailscale side has never run against a real Tailscale either, so Home, Approvals, Chat, the starting and signed-out
-screens and the live reply have run only in their unit tests. `react-native-reanimated`, `react-native-worklets` and
+The owner has paired a real phone and uses Home, Chat and Approvals. The Events tab has run only on the emulator,
+which has no tailnet: its unreachable states, the editor and its date and time pickers, the back and discard sheet,
+and held events added, edited and discarded. Beyond that it has run only in unit tests: no real save, delete, sync or
+send of a held event has happened against a real harness.
+
+The harness's Tailscale side has not been seen to fail on a real phone. The signed-out screen has run only in its
+unit tests. `react-native-reanimated`, `react-native-worklets` and
 `react-native-gesture-handler` come from the Expo template and are not used by the app's own code; whether Expo
 Router needs them is unchecked.
 
