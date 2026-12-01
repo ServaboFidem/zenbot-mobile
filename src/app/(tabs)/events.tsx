@@ -19,11 +19,14 @@ type Mode = 'agenda' | 'day';
 
 export default function EventsScreen() {
   const t = useTheme();
-  const { events, calendars, status, held, loadedAt, refresh, sync } = useCalendar();
+  const { events, calendars, status, held, loadedAt, refresh, sync, flush } = useCalendar();
   const [view, setView] = useState<Mode>('agenda');
   const [refreshing, setRefreshing] = useState(false);
 
-  useFocusEffect(useCallback(() => { refresh().catch(() => {}); }, [refresh]));
+  useFocusEffect(useCallback(() => {
+    refresh().catch(() => {});
+    flush().catch(() => {}); // anything held on the phone
+  }, [refresh, flush]));
 
   const zone = localZone();
   const today = todayKey(new Date(), zone);

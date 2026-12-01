@@ -73,6 +73,9 @@ export function DayView({ rows }: { rows: Row[] }) {
             <Pressable key={e.id} accessibilityRole="button" onPress={() => open(e)}
               style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18, backgroundColor: t.brandTint }}>
               <Text numberOfLines={1} style={{ fontSize: 14, color: t.brandText }}>{e.title}</Text>
+              {e.held === 'refused'
+                ? <Text style={{ fontSize: 12, color: t.dangerText }}>Couldn't be added</Text>
+                : e.held ? <Text style={{ fontSize: 12, color: t.muted }}>Waiting to send</Text> : null}
             </Pressable>
           ))}
         </View>
@@ -104,6 +107,9 @@ export function DayView({ rows }: { rows: Row[] }) {
                   <Text style={{ fontSize: 12, color: t.muted, fontVariant: ['tabular-nums'] }}>
                     {instantToParts(b.e.start, zone).time}
                   </Text>
+                  {b.e.held === 'refused'
+                    ? <Text numberOfLines={1} style={{ fontSize: 12, color: t.dangerText }}>Couldn't be added</Text>
+                    : b.e.held ? <Text numberOfLines={1} style={{ fontSize: 12, color: t.muted }}>Waiting to send</Text> : null}
                 </View>
               </Pressable>
             );

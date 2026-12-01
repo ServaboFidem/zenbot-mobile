@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CalEvent, EventBody } from './dates';
-import { OUTBOX_MAX, TOO_MANY, asEvent, discard, dropOutbox, edit, hold, matchSent, readOutbox, unsentCount, writeOutbox, type Held } from './outbox';
+import { OUTBOX_MAX, TOO_MANY, asEvent, discard, dropOutbox, edit, hold, matchSent, readOutbox, readOutboxOrThrow, unsentLine, unsentCount, writeOutbox, type Held } from './outbox';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
@@ -59,4 +59,19 @@ test('edit keeps a checking item checking', () => {
 test('a damaged list reads back without the bad elements', async () => {
   await AsyncStorage.setItem('openzenbot.outbox', JSON.stringify({ host: 'a', items: [null, { id: 'z', state: 'waiting', heldAt: 1 }, held('ok')] }));
   expect(await readOutbox('a')).toEqual([held('ok')]);
+});
+
+test('readOutboxOrThrow throws when storage fails; readOutbox answers none', async () => {
+  await writeOutbox('h', [held('a')]);
+  // the mock's getItem is a jest.fn: fail the next two reads only
+  (AsyncStorage.getItem as jest.Mock).mockRejectedValueOnce(new Error('disk')).mockRejectedValueOnce(new Error('disk'));
+  await expect(readOutboxOrThrow('h')).rejects.toThrow('disk');
+  expect(await readOutbox('h')).toEqual([]);
+  expect(await readOutboxOrThrow('h')).toEqual([held('a')]);
+  expect(await readOutboxOrThrow('other')).toEqual([]);
+});
+
+test('unsentLine', () => {
+  expect(unsentLine(1)).toBe('1 event you added on this phone was not sent.');
+  expect(unsentLine(3)).toBe('3 events you added on this phone were not sent.');
 });

@@ -112,8 +112,8 @@ function Editor({ editing, day, hour }: { editing?: CalEvent | Held; day?: strin
     setError('');
     const out = await save(form, editing).finally(() => { inFlight.current = false; });
     setSaving(false);
-    if (out) { setError(out); return; }
-    showToast(editing ? 'Event saved.' : 'Event added.');
+    if ('error' in out) { setError(out.error); return; }
+    showToast(out.toast);
     leave();
   };
 

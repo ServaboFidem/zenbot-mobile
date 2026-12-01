@@ -18,19 +18,29 @@ const isHeld = (h: unknown): h is Held => {
     && STATES.includes(x.state) && typeof x.heldAt === 'number';
 };
 
-async function load(): Promise<Outbox | null> {
+// Throws when storage can't be read; a stored value that isn't an outbox is none.
+async function loadOrThrow(): Promise<Outbox | null> {
+  const raw = await AsyncStorage.getItem(KEY);
+  let v;
   try {
-    const raw = await AsyncStorage.getItem(KEY);
-    const v = raw ? JSON.parse(raw) : null;
-    if (!v || typeof v.host !== 'string' || !Array.isArray(v.items)) return null;
-    return { host: v.host, items: v.items.filter(isHeld) };
+    v = raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
+  if (!v || typeof v.host !== 'string' || !Array.isArray(v.items)) return null;
+  return { host: v.host, items: v.items.filter(isHeld) };
 }
+
+const load = (): Promise<Outbox | null> => loadOrThrow().catch(() => null);
 
 export async function readOutbox(host: string): Promise<Held[]> {
   const o = await load();
+  return o && o.host === host ? o.items : [];
+}
+
+/** As readOutbox, but a read that fails throws instead of answering none: for code that writes back what it read. */
+export async function readOutboxOrThrow(host: string): Promise<Held[]> {
+  const o = await loadOrThrow();
   return o && o.host === host ? o.items : [];
 }
 
@@ -47,6 +57,9 @@ export async function writeOutbox(host: string, items: Held[]): Promise<boolean>
 export async function unsentCount(): Promise<number> {
   return (await load())?.items.length ?? 0;
 }
+
+export const unsentLine = (n: number): string =>
+  n === 1 ? '1 event you added on this phone was not sent.' : `${n} events you added on this phone were not sent.`;
 
 export async function dropOutbox(): Promise<void> {
   try {
