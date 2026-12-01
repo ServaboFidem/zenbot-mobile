@@ -148,3 +148,29 @@ export function Spinner({ color, size = 14 }: { color: string; size?: number }) 
   return <ActivityIndicator color={color} size={size > 20 ? 'large' : 'small'} style={{ width: size, height: size }} />;
 }
 
+
+/** A row that opens a screen: a 36 px brand-tint icon tile, a title and a one-line description, and a chevron. With no
+ *  onPress it is shown dimmed and does nothing (a place that is not on the phone yet). */
+export function NavRow({ icon, title, note, onPress }: { icon: IconName; title: string; note: string; onPress?: () => void }) {
+  const t = useTheme();
+  const body = (
+    <>
+      <View style={{ width: 36, height: 36, borderRadius: 8, backgroundColor: t.brandTint, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={20} color={t.brandText} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: t.ink }}>{title}</Text>
+        <Text style={{ fontSize: 13, color: t.muted }}>{note}</Text>
+      </View>
+      {onPress && <Icon name="chevron_right" size={16} color={t.muted} />}
+    </>
+  );
+  const style: ViewStyle = { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 60 };
+  if (!onPress) return <View accessible accessibilityLabel={`${title}. ${note}`} style={[style, { opacity: 0.55 }]}>{body}</View>;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${title}. ${note}`} onPress={onPress}
+      style={({ pressed }) => [style, pressed && { backgroundColor: t.surfaceSubtle }]}>
+      {body}
+    </Pressable>
+  );
+}
