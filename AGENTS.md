@@ -28,7 +28,10 @@ contract this app is built against. The design the app follows is the Claude Des
   Google's whole run, so it has a 60 s timeout of its own).
 - **Held events.** A new event made while the computer can't be reached is kept on the phone (the outbox) and shown
   in the agenda marked as waiting. It is sent when the computer is reachable again. A held event can be edited or
-  discarded while it waits; one the harness refused shows the harness's sentence and can be edited or discarded.
+  discarded while it waits; one the harness refused shows the harness's sentence and can be edited or discarded. A
+  held event whose send may have reached the computer (a request that left but got no answer: `checking`) can't be
+  edited until the computer is back: it is first looked for there, and sent again only if it isn't found. Discarding
+  it on the phone doesn't remove a copy that did land.
 
 Not built yet: For you and All events (event discovery), the More tab, rooms and the design studio (the phone says to
 open them on the computer), attaching files, push notifications, iOS.
@@ -157,7 +160,7 @@ which has no tailnet: its unreachable states, the editor and its date and time p
 and held events added, edited and discarded. Beyond that it has run only in unit tests: no real save, delete, sync or
 send of a held event has happened against a real harness.
 
-Older note, kept for the parts still true: The harness's Tailscale side has not been seen to fail on a real phone, and the signed-out screen has run only in its
+The harness's Tailscale side has not been seen to fail on a real phone. The signed-out screen has run only in its
 unit tests. `react-native-reanimated`, `react-native-worklets` and
 `react-native-gesture-handler` come from the Expo template and are not used by the app's own code; whether Expo
 Router needs them is unchecked.
