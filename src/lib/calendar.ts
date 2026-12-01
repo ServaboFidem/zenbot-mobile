@@ -73,6 +73,12 @@ export function readOnlyReason(e: CalEvent, s: CalStatus | null, calendars: Cale
 
 export const eventsPath = (r: Range): string => `/calendar/events?start=${r.start}&end=${r.end}`;
 
+// The base list once the cache has been read: the cached events only while nothing is shown and no live answer has
+// been applied. A live answer, even an empty one, is newer than any cache.
+export function cachedBase<E>(current: E[], cached: E[], liveApplied: boolean): E[] {
+  return liveApplied || current.length ? current : cached;
+}
+
 // One list from the base range and a week loaded beside it. Where an id is in both, the base list's copy wins: the
 // base is read again on every refresh, so its copy is never older than the week's.
 export function mergeEvents<E extends { id: string }>(base: E[], extra: E[]): E[] {

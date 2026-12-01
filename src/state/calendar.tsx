@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState } from 'react-native';
 
 import { readCache, writeCache } from '@/lib/cache';
-import { baseRange, covers, eventsPath, mergeEvents, type Calendar, type CalStatus } from '@/lib/calendar';
+import { baseRange, cachedBase, covers, eventsPath, mergeEvents, type Calendar, type CalStatus } from '@/lib/calendar';
 import { formToBody, localZone, todayKey, type CalEvent, type DayKey, type EventBody, type EventForm } from '@/lib/dates';
 import { HttpError, Unreachable } from '@/lib/http';
 import { CHECKING_LINE } from '@/lib/editor';
@@ -71,6 +71,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const flushing = useRef(false); // one round of sending at a time
   const outboxTurn = useRef<Promise<unknown>>(Promise.resolve()); // changes to the outbox, one after another
   const online = useRef(connection === 'online');
+  const liveBase = useRef(false); // a live answer for the base range has been applied: the cache never replaces it
 
   const readHeld = useCallback(async () => {
     if (host) setHeld(await readOutbox(host));
@@ -80,7 +81,8 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     readCache<Cached>('calendar').then(c => {
       if (!c) return;
-      setBase(b => (b.length ? b : c.value.events ?? []));
+      const live = liveBase.current; // read here, not in the updater, which may run during a render
+      setBase(b => cachedBase(b, c.value.events ?? [], live));
       setCalendars(l => (l.length ? l : c.value.calendars ?? []));
       if (!statusNow.current && c.value.status) {
         statusNow.current = c.value.status;
@@ -113,7 +115,10 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     const weekList = wk.status === 'fulfilled' && Array.isArray(wk.value) && wn === weekSeq.current ? wk.value : null;
     const calList = newest && cals.status === 'fulfilled' && Array.isArray(cals.value) ? cals.value : null;
     const stat = newest && st.status === 'fulfilled' && st.value && typeof st.value === 'object' ? st.value : null;
-    if (list) setBase(list);
+    if (list) {
+      liveBase.current = true;
+      setBase(list);
+    }
     if (week && weekList) setExtra({ range: week, events: weekList });
     if (calList) setCalendars(calList);
     if (stat) { statusNow.current = stat; setStatus(stat); }

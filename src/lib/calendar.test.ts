@@ -1,5 +1,5 @@
 import {
-  AGENDA_DAYS, agendaDays, baseRange, weekRange, canPush, mergeEvents, rowTimes, covers, eventsPath, goesToGoogle, googleLine, otherZoneLine, whenText, readOnlyReason, shown, syncLine,
+  AGENDA_DAYS, agendaDays, baseRange, weekRange, cachedBase, canPush, mergeEvents, rowTimes, covers, eventsPath, goesToGoogle, googleLine, otherZoneLine, whenText, readOnlyReason, shown, syncLine,
   type CalStatus, type Calendar,
 } from './calendar';
 import { addDays, type CalEvent } from './dates';
@@ -65,6 +65,20 @@ describe('the ranges hold what the harness compares in UTC', () => {
   it("the agenda's last day, New York evening", () => {
     const base = baseRange('2026-12-02'); // shows up to 31 Jan 2027
     expect(harnessKeeps({ start: '2027-02-01T02:00:00Z', end: '2027-02-01T03:00:00Z' }, base)).toBe(true);
+  });
+});
+
+describe('cachedBase', () => {
+  const cached = [ev({ id: 'old' })];
+  it('shows the cache while nothing live has come', () => expect(cachedBase([], cached, false)).toBe(cached));
+  it('never puts the cache over a live answer, even an empty one', () => {
+    expect(cachedBase([], cached, true)).toEqual([]);
+    const live = [ev({ id: 'new' })];
+    expect(cachedBase(live, cached, true)).toBe(live);
+  });
+  it('keeps a list already there', () => {
+    const now = [ev({ id: 'now' })];
+    expect(cachedBase(now, cached, false)).toBe(now);
   });
 });
 
