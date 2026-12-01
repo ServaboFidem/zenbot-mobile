@@ -13,14 +13,29 @@ export const DAMAGED = 'The list of paired phones could not be read. No phone ca
 /** A tailnet machine name, `<machine>.<tailnet>.ts.net`: `a-z 0-9 -` labels, as the harness requires of its own name. */
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-/** The host as the harness serves it (lower case, no trailing dot, no port 443), or null when it is not a tailnet name. */
+/** A port after the name: 1 to 65535, digits only, no leading zero. */
+const PORT = /^[1-9][0-9]{0,4}$/;
+
+/**
+ * The host as the harness serves it, or null when it is not a tailnet name: lower case, no trailing dot, and the port
+ * the computer serves ZenBot on (`name:8443`) unless it is 443, which is dropped.
+ */
 export function cleanHost(raw: string): string | null {
   let host = raw.trim().toLowerCase();
-  host = host.replace(/^https:\/\//, '').replace(/\/+$/, '').replace(/:443$/, '').replace(/\.$/, '');
+  host = host.replace(/^https:\/\//, '').replace(/\/+$/, '');
+  let port = '';
+  const colon = host.indexOf(':');
+  if (colon >= 0) {
+    port = host.slice(colon + 1);
+    host = host.slice(0, colon);
+    if (!PORT.test(port) || Number(port) > 65535) return null;
+    if (port === '443') port = '';
+  }
+  host = host.replace(/\.$/, '');
   if (host.length > 253 || !host.endsWith('.ts.net')) return null;
   const labels = host.split('.');
   if (labels.length < 4 || !labels.every(l => LABEL.test(l))) return null;
-  return host;
+  return port ? `${host}:${port}` : host;
 }
 
 /** The machine's own name, for "Pairing with sam-desktop". */

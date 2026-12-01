@@ -72,7 +72,7 @@ Imports use the `@/` alias for `src/`.
 
 ## Talking to the harness
 
-- Every request goes through `makeClient` in `src/lib/http.ts`, to `https://<machine>.<tailnet>.ts.net` with
+- Every request goes through `makeClient` in `src/lib/http.ts`, to `https://<machine>.<tailnet>.ts.net[:<port>]` with
   `Authorization: Bearer <credential>`. It sorts every failure into `Unreachable`, `SignedOut` or `HttpError` (with
   the harness's sentence in `detail`). Don't call `fetch` on the harness anywhere else.
 - **Signed out is only** a 401 whose body is exactly `{"detail":"Sign in required."}` (`isSignInRequired`). Other
@@ -82,7 +82,9 @@ Imports use the `@/` alias for `src/`.
 - Show the harness's refusal sentences as they come (`HttpError.detail`). The app's own sentences that must equal the
   harness's are constants in `pairing.ts` (`BAD_CODE`, `BAD_NAME`, ...); keep them equal to `src/harness/phone_routes.py`
   and `phones.py`.
-- A host is a tailnet name only (`cleanHost`: `*.ts.net`, `a-z 0-9 -` labels); the app never talks to anything else.
+- A host is a tailnet name only (`cleanHost`: `*.ts.net`, `a-z 0-9 -` labels), with the port when the computer serves
+  ZenBot on one other than 443 (`name:8443`, the desktop's default; `:443` is dropped); the app never talks to anything
+  else. The pairing link's `host` carries that port, and the stored host and every request base keep it.
 - Routes the app uses: `/phones/pair`, `/health`, `/warmup`, `/approvals`, `/approvals/{id}/decide {approved}`,
   `/orchestrate {text, new_topic}`, `/bots`, `/bots/{id}/tasks {task, conversation_id?, answers_to?}`,
   `/bots/{id}/conversations`, `/conversations/{id}`, `/sessions`, `/sessions/{id}`, `/sessions/{id}/stop`,

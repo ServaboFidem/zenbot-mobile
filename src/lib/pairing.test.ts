@@ -24,7 +24,7 @@ describe('cleanHost', () => {
     expect(cleanHost('sam-desktop.tail4f2a.ts.net.')).toBe('sam-desktop.tail4f2a.ts.net');
   });
   it('refuses anything that is not a tailnet name', () => {
-    for (const h of ['ts.net', 'a.ts.net', '192.168.1.2', 'a.b.ts.net:8765', 'a_b.c.ts.net', 'a.b.ts.net/x', '-a.b.ts.net']) expect(cleanHost(h)).toBeNull();
+    for (const h of ['ts.net', 'a.ts.net', '192.168.1.2', 'a.b.ts.net/x:8443', 'a_b.c.ts.net', 'a.b.ts.net/x', '-a.b.ts.net']) expect(cleanHost(h)).toBeNull();
   });
   it('names the machine', () => expect(machineOf('sam-desktop.tail4f2a.ts.net')).toBe('sam-desktop'));
 });
@@ -42,4 +42,20 @@ describe('names', () => {
     expect(isCodeRefusal(BAD_CODE)).toBe(true);
     expect(isCodeRefusal(BAD_BODY)).toBe(false);
   });
+});
+
+describe('cleanHost with a port (the computer serves ZenBot on its own port, 8443 by default)', () => {
+  it('keeps a port other than 443', () => {
+    expect(cleanHost(' https://Sam-Desktop.tail4f2a.ts.net:8443/ ')).toBe('sam-desktop.tail4f2a.ts.net:8443');
+    expect(cleanHost('sam-desktop.tail4f2a.ts.net.:8443')).toBe('sam-desktop.tail4f2a.ts.net:8443');
+    expect(cleanHost('sam-desktop.tail4f2a.ts.net:65535')).toBe('sam-desktop.tail4f2a.ts.net:65535');
+  });
+  it('still drops 443', () => expect(cleanHost('sam-desktop.tail4f2a.ts.net:443')).toBe('sam-desktop.tail4f2a.ts.net'));
+  it('refuses a port that is not one', () => {
+    for (const h of ['pc.t1.ts.net:0', 'pc.t1.ts.net:65536', 'pc.t1.ts.net:abc', 'pc.t1.ts.net:08443', 'pc.t1.ts.net:',
+      'a.b.c.ts.net:8443:1', 'pc.t1.ts.net:-1', 'pc.t1.ts.net:8443/x']) expect(cleanHost(h)).toBeNull();
+  });
+  it('reads the port from the pairing link', () =>
+    expect(parsePairLink('openzenbot-pair:v1?host=pc.t1.ts.net%3A8443&code=a')).toEqual({ host: 'pc.t1.ts.net:8443', code: 'a' }));
+  it('names the machine without the port', () => expect(machineOf('pc.t1.ts.net:8443')).toBe('pc'));
 });
