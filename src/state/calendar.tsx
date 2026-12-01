@@ -138,6 +138,8 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const save = async (form: EventForm, editing?: CalEvent | Held): Promise<string | null> => {
     const heldEdit = !!editing && 'body' in editing;
     if (heldEdit && editing.state === 'checking') return CHECKING_LINE;
+    // discarded, or sent and dropped, while the editor was open
+    if (heldEdit && !held.some(h => h.id === editing.id)) return 'This event is no longer there.';
     const real = editing && !('body' in editing) ? editing : undefined;
     // a timed existing event keeps its own zone; a new or all-day one takes the phone's
     const own = real ? (real.all_day ? undefined : real.tz) : heldEdit ? (editing.body.all_day ? undefined : editing.body.tz) : undefined;
