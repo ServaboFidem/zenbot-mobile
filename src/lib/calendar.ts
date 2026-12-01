@@ -1,6 +1,6 @@
 // What the Events tab decides from the harness's calendar answers: the range to fetch, which events show, and
 // the plain-language lines about Google. canPush mirrors the harness's Sync.can_push (src/events/sync.py).
-import { addDays, weekStart, type CalEvent, type DayKey } from './dates';
+import { addDays, eventDays, eventsByDay, instantToParts, timeLabel, weekStart, type CalEvent, type DayKey } from './dates';
 
 export const AGENDA_DAYS = 60;
 
@@ -68,3 +68,29 @@ export function readOnlyReason(e: CalEvent, s: CalStatus | null, calendars: Cale
 }
 
 export const eventsPath = (r: Range): string => `/calendar/events?start=${r.start}&end=${r.end}`;
+
+// One list from the base range and a week loaded beside it: an id seen in both is the later list's copy.
+export function mergeEvents<E extends { id: string }>(base: E[], extra: E[]): E[] {
+  const byId = new Map<string, E>();
+  for (const e of [...base, ...extra]) byId.set(e.id, e);
+  return [...byId.values()];
+}
+
+type Span = Pick<CalEvent, 'all_day' | 'start' | 'end'>;
+
+// The agenda's days: from today to today + AGENDA_DAYS, in order, only days that hold something.
+export function agendaDays<E extends Span>(events: E[], today: DayKey, zone: string): { key: DayKey; events: E[] }[] {
+  const last = addDays(today, AGENDA_DAYS);
+  return [...eventsByDay(events, zone)]
+    .filter(([key]) => key >= today && key <= last)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, list]) => ({ key, events: list }));
+}
+
+// An agenda row's time column: the start over the end, "All day", or a multi-day event's arrows on one line.
+export function rowTimes(e: Span, key: DayKey, zone: string): [string, string] {
+  if (e.all_day) return ['All day', ''];
+  if (eventDays(e, zone).length > 1) return [timeLabel(e, zone, key), ''];
+  const start = instantToParts(e.start, zone).time;
+  return [start, e.end === e.start || !e.end ? '' : instantToParts(e.end, zone).time];
+}

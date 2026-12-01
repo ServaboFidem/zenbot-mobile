@@ -1,8 +1,8 @@
 import {
-  AGENDA_DAYS, baseRange, canPush, covers, eventsPath, goesToGoogle, googleLine, readOnlyReason, shown, syncLine,
+  AGENDA_DAYS, agendaDays, baseRange, canPush, mergeEvents, rowTimes, covers, eventsPath, goesToGoogle, googleLine, readOnlyReason, shown, syncLine,
   type CalStatus, type Calendar,
 } from './calendar';
-import type { CalEvent } from './dates';
+import { addDays, type CalEvent } from './dates';
 
 const status = (over: Partial<{ state: string; can_write: boolean; on: boolean; dest: string; running: boolean; last: string; error: string }> = {}): CalStatus => {
   const o = { state: 'connected', can_write: true, on: true, dest: 'primary', running: false, last: '', error: '', ...over };
@@ -110,5 +110,44 @@ describe('readOnlyReason', () => {
   it('fallback', () => {
     expect(readOnlyReason(e, status({ on: false }), [cal()]))
       .toBe('This event comes from Google. To change it here, turn on sending to Google on your computer.');
+  });
+});
+
+describe('the agenda', () => {
+  it('mergeEvents keeps one of each id, the later list winning', () => {
+    const a = [ev({ id: 'a', title: 'old' }), ev({ id: 'b' })];
+    const b = [ev({ id: 'a', title: 'new' }), ev({ id: 'c' })];
+    expect(mergeEvents(a, b).map(e => `${e.id}:${e.title}`)).toEqual(['a:new', 'b:t', 'c:t']);
+  });
+  it('agendaDays: today forward, AGENDA_DAYS ahead, days with nothing skipped, in order', () => {
+    const list = [
+      ev({ id: 'past', start: '2026-11-30T10:00:00Z', end: '2026-11-30T11:00:00Z' }),
+      ev({ id: 'later', start: '2026-12-05T10:00:00Z', end: '2026-12-05T11:00:00Z' }),
+      ev({ id: 'today', start: '2026-12-02T10:00:00Z', end: '2026-12-02T11:00:00Z' }),
+      ev({ id: 'far', start: '2027-03-01T10:00:00Z', end: '2027-03-01T11:00:00Z' }),
+      ev({ id: 'span', all_day: true, start: '2026-12-01', end: '2026-12-04', tz: '' }),
+    ];
+    const days = agendaDays(list, '2026-12-02', 'UTC');
+    expect(days.map(d => [d.key, d.events.map(e => e.id)])).toEqual([
+      ['2026-12-02', ['span', 'today']],
+      ['2026-12-03', ['span']],
+      ['2026-12-05', ['later']],
+    ]);
+  });
+  it('agendaDays includes the last day of the range and not the day after', () => {
+    const at = (k: string) => ev({ id: k, all_day: true, start: k, end: addDays(k, 1), tz: '' });
+    const days = agendaDays([at('2027-01-31'), at('2027-02-01')], '2026-12-02', 'UTC');
+    expect(days.map(d => d.key)).toEqual(['2027-01-31']);
+  });
+  it('rowTimes: start over end, all day, a multi-day event by its arrows, an event with no length', () => {
+    expect(rowTimes(ev(), '2026-12-02', 'UTC')).toEqual(['10:00', '11:00']);
+    expect(rowTimes(ev(), '2026-12-02', 'Europe/London')).toEqual(['10:00', '11:00']);
+    expect(rowTimes(ev(), '2026-12-02', 'America/New_York')).toEqual(['05:00', '06:00']);
+    expect(rowTimes(ev({ all_day: true, start: '2026-12-02', end: '2026-12-03', tz: '' }), '2026-12-02', 'UTC')).toEqual(['All day', '']);
+    const night = ev({ start: '2026-12-02T22:00:00Z', end: '2026-12-04T02:00:00Z' });
+    expect(rowTimes(night, '2026-12-02', 'UTC')).toEqual(['22:00 →', '']);
+    expect(rowTimes(night, '2026-12-03', 'UTC')).toEqual(['All day', '']);
+    expect(rowTimes(night, '2026-12-04', 'UTC')).toEqual(['→ 02:00', '']);
+    expect(rowTimes(ev({ end: '2026-12-02T10:00:00Z' }), '2026-12-02', 'UTC')).toEqual(['10:00', '']);
   });
 });
