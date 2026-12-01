@@ -1,4 +1,4 @@
-// The bottom tabs: Home, Chat, Approvals and Events; More comes with its screens.
+// The bottom tabs: Home, Chat, Approvals, Events and More.
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import { Pressable, Text, View } from 'react-native';
@@ -15,6 +15,7 @@ const TABS: Record<string, { label: string; icon: IconName }> = {
   chat: { label: 'Chat', icon: 'chat' },
   approvals: { label: 'Approvals', icon: 'shield_checkmark' },
   events: { label: 'Events', icon: 'calendar_ltr' },
+  more: { label: 'More', icon: 'more_horizontal' },
 };
 
 function TabBar({ state, navigateToTab }: BottomTabBarProps) {
@@ -61,6 +62,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="chat" />
       <Tabs.Screen name="approvals" />
       <Tabs.Screen name="events" />
+      <Tabs.Screen name="more" />
     </Tabs>
   );
 }
