@@ -1,4 +1,4 @@
-// More: the places that don't need a tab of their own. Knowledge and Settings are on the phone; Music, Routines and
+// More: the places that don't need a tab of their own. Routines, Knowledge and Settings are on the phone; Music and
 // Rooms are listed, dimmed, until they come. At the bottom, this phone, which opens Settings › Phone.
 import { router } from 'expo-router';
 import { Fragment } from 'react';
@@ -12,9 +12,9 @@ import { useApp } from '@/state/app';
 
 const NOT_YET = 'Not on the phone yet. Open it on your computer.';
 
-const PLACES: { icon: IconName; title: string; note: string; href?: '/knowledge' | '/settings' }[] = [
+const PLACES: { icon: IconName; title: string; note: string; href?: '/routines' | '/knowledge' | '/settings' }[] = [
   { icon: 'music_note_2', title: 'Music', note: NOT_YET },
-  { icon: 'clock', title: 'Routines', note: NOT_YET },
+  { icon: 'clock', title: 'Routines', note: 'Skills your bots run on a schedule', href: '/routines' },
   { icon: 'people_community', title: 'Rooms', note: NOT_YET },
   { icon: 'brain_circuit', title: 'Knowledge', note: 'What ZenBot remembers about you', href: '/knowledge' },
   { icon: 'settings', title: 'Settings', note: 'Your OpenZenBot workspace', href: '/settings' },
