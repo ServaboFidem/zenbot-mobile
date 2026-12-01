@@ -6,16 +6,16 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { readCache, writeCache } from '@/lib/cache';
 import { baseRange, covers, eventsPath, mergeEvents, type Calendar, type CalStatus } from '@/lib/calendar';
-import { todayKey, type CalEvent, type DayKey, type EventForm } from '@/lib/dates';
+import { formToBody, localZone, todayKey, type CalEvent, type DayKey, type EventForm } from '@/lib/dates';
 import { HttpError, Unreachable } from '@/lib/http';
-import { discard, readOutbox, writeOutbox, type Held } from '@/lib/outbox';
+import { discard, edit, readOutbox, writeOutbox, type Held } from '@/lib/outbox';
 import { useApp } from './app';
 
 type Range = { start: DayKey; end: DayKey };
 interface Cached { events: CalEvent[]; calendars: Calendar[]; status: CalStatus | null }
 
 export const HELD_PREFIX = 'held:';
-const NOT_BUILT = 'Not built yet.';
+const OFFLINE = "Your computer can't be reached. Try again when it's back.";
 
 interface CalendarValue {
   events: CalEvent[];
@@ -134,6 +134,30 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const find = (id: string): CalEvent | Held | undefined =>
     id.startsWith(HELD_PREFIX) ? held.find(h => h.id === id.slice(HELD_PREFIX.length)) : events.find(e => e.id === id);
 
+  const save = async (form: EventForm, editing?: CalEvent | Held): Promise<string | null> => {
+    const heldEdit = !!editing && 'body' in editing;
+    const real = editing && !('body' in editing) ? editing : undefined;
+    // a timed existing event keeps its own zone; a new or all-day one takes the phone's
+    const body = formToBody(form, localZone(), real && !real.all_day ? real.tz || undefined : undefined);
+    if (heldEdit) {
+      const next = edit(held, editing.id, body);
+      if (!(await writeOutbox(host, next))) return "Couldn't change it on your phone.";
+      setHeld(next);
+      return null;
+    }
+    try {
+      await load(c => real
+        ? c.request('PUT', '/calendar/events/' + encodeURIComponent(real.id), body)
+        : c.request('POST', '/calendar/events', body));
+    } catch (err) {
+      if (err instanceof HttpError) return err.detail || "The event couldn't be saved.";
+      if (err instanceof Unreachable) return OFFLINE;
+      return "The event couldn't be saved.";
+    }
+    await refresh().catch(() => {});
+    return null;
+  };
+
   const remove = async (e: CalEvent | Held): Promise<string | null> => {
     if ('body' in e) {
       const next = discard(held, e.id);
@@ -154,7 +178,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
 
   const value: CalendarValue = {
     events, calendars, status, loadedAt, held, refresh, sync, find,
-    save: async () => NOT_BUILT,
+    save,
     remove,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
