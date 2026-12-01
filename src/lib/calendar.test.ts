@@ -1,5 +1,5 @@
 import {
-  AGENDA_DAYS, agendaDays, baseRange, canPush, mergeEvents, rowTimes, covers, eventsPath, goesToGoogle, googleLine, readOnlyReason, shown, syncLine,
+  AGENDA_DAYS, agendaDays, baseRange, canPush, mergeEvents, rowTimes, covers, eventsPath, goesToGoogle, googleLine, otherZoneLine, whenText, readOnlyReason, shown, syncLine,
   type CalStatus, type Calendar,
 } from './calendar';
 import { addDays, type CalEvent } from './dates';
@@ -149,5 +149,23 @@ describe('the agenda', () => {
     expect(rowTimes(night, '2026-12-03', 'UTC')).toEqual(['All day', '']);
     expect(rowTimes(night, '2026-12-04', 'UTC')).toEqual(['→ 02:00', '']);
     expect(rowTimes(ev({ end: '2026-12-02T10:00:00Z' }), '2026-12-02', 'UTC')).toEqual(['10:00', '']);
+  });
+});
+
+describe('whenText and otherZoneLine', () => {
+  const z = 'UTC';
+  it('says the day and time of a one-day event', () => {
+    expect(whenText({ all_day: false, start: '2026-12-02T09:00:00Z', end: '2026-12-02T10:00:00Z' }, z, '2026-12-01')).toBe('Tomorrow · Wed 2 Dec · 09:00 – 10:00');
+  });
+  it('names both days of a multi-day event', () => {
+    expect(whenText({ all_day: true, start: '2026-12-02', end: '2026-12-05' }, z, '2026-12-01')).toBe('Tomorrow · Wed 2 Dec to Fri 4 Dec · All day');
+    expect(whenText({ all_day: false, start: '2026-12-02T22:00:00Z', end: '2026-12-03T02:00:00Z' }, z, '2026-12-01')).toBe('Tomorrow · Wed 2 Dec, 22:00 to Thu 3 Dec, 02:00');
+  });
+  it('shows another zone only for a timed event in a different zone', () => {
+    const e = { all_day: false, start: '2026-12-02T14:00:00Z', end: '2026-12-02T15:00:00Z', tz: 'America/New_York' };
+    expect(otherZoneLine(e, 'UTC')).toBe('In America/New_York: 09:00 – 10:00');
+    expect(otherZoneLine(e, 'America/New_York')).toBe('');
+    expect(otherZoneLine({ ...e, all_day: true }, 'UTC')).toBe('');
+    expect(otherZoneLine({ ...e, tz: '' }, 'UTC')).toBe('');
   });
 });

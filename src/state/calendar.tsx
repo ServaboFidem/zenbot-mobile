@@ -7,7 +7,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { readCache, writeCache } from '@/lib/cache';
 import { baseRange, covers, eventsPath, mergeEvents, type Calendar, type CalStatus } from '@/lib/calendar';
 import { todayKey, type CalEvent, type DayKey, type EventForm } from '@/lib/dates';
-import { readOutbox, type Held } from '@/lib/outbox';
+import { HttpError, Unreachable } from '@/lib/http';
+import { discard, readOutbox, writeOutbox, type Held } from '@/lib/outbox';
 import { useApp } from './app';
 
 type Range = { start: DayKey; end: DayKey };
@@ -133,10 +134,28 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const find = (id: string): CalEvent | Held | undefined =>
     id.startsWith(HELD_PREFIX) ? held.find(h => h.id === id.slice(HELD_PREFIX.length)) : events.find(e => e.id === id);
 
+  const remove = async (e: CalEvent | Held): Promise<string | null> => {
+    if ('body' in e) {
+      const next = discard(held, e.id);
+      if (!(await writeOutbox(host, next))) return "Couldn't change it on your phone.";
+      setHeld(next);
+      return null;
+    }
+    try {
+      await load(c => c.request('DELETE', '/calendar/events/' + encodeURIComponent(e.id)));
+    } catch (err) {
+      if (err instanceof HttpError) return err.detail || "The event couldn't be deleted.";
+      if (err instanceof Unreachable) return "Your computer can't be reached. Try again when it's back.";
+      return "The event couldn't be deleted.";
+    }
+    await refresh().catch(() => {});
+    return null;
+  };
+
   const value: CalendarValue = {
     events, calendars, status, loadedAt, held, refresh, sync, find,
     save: async () => NOT_BUILT,
-    remove: async () => NOT_BUILT,
+    remove,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

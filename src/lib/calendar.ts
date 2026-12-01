@@ -1,6 +1,6 @@
 // What the Events tab decides from the harness's calendar answers: the range to fetch, which events show, and
 // the plain-language lines about Google. canPush mirrors the harness's Sync.can_push (src/events/sync.py).
-import { addDays, eventDays, eventsByDay, instantToParts, timeLabel, weekStart, type CalEvent, type DayKey } from './dates';
+import { addDays, dayHeading, eventDays, eventsByDay, instantToParts, timeLabel, weekStart, type CalEvent, type DayKey } from './dates';
 
 export const AGENDA_DAYS = 60;
 
@@ -93,4 +93,21 @@ export function rowTimes(e: Span, key: DayKey, zone: string): [string, string] {
   if (eventDays(e, zone).length > 1) return [timeLabel(e, zone, key), ''];
   const start = instantToParts(e.start, zone).time;
   return [start, e.end === e.start || !e.end ? '' : instantToParts(e.end, zone).time];
+}
+
+/** The detail's "when": the day, then the time; an event over several days names its first and last. */
+export function whenText(e: Pick<CalEvent, 'all_day' | 'start' | 'end'>, zone: string, today: DayKey): string {
+  const days = eventDays(e, zone);
+  if (!days.length) return timeLabel(e, zone);
+  const first = dayHeading(days[0], today);
+  if (days.length === 1) return e.all_day ? `${first} · All day` : `${first} · ${timeLabel(e, zone)}`;
+  const last = dayHeading(days[days.length - 1], today);
+  if (e.all_day) return `${first} to ${last} · All day`;
+  return `${first}, ${instantToParts(e.start, zone).time} to ${last}, ${instantToParts(e.end, zone).time}`;
+}
+
+/** The line for an event kept in another zone than the phone's, or ''. */
+export function otherZoneLine(e: Pick<CalEvent, 'all_day' | 'start' | 'end' | 'tz'>, phoneZone: string): string {
+  if (e.all_day || !e.tz || e.tz === phoneZone) return '';
+  return `In ${e.tz}: ${timeLabel(e, e.tz)}`;
 }
