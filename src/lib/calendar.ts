@@ -12,15 +12,19 @@ export interface CalStatus {
 }
 type Range = { start: DayKey; end: DayKey };
 
-// The Monday before today, less a day (so no zone loses an event at the edge), to today + 60 days.
+// The harness keeps an event when `start < end-key AND end > start-key`, comparing UTC instants with day keys as
+// text, and an instant on UTC day D never sorts below key D. So a range asks a day before its first day and two
+// after its last (as the desktop's fetchRange does): an evening west of UTC is on the next UTC day.
+
+// The Monday before today, less a day, to two days past today + 60 (the agenda still shows only up to today + 60).
 export function baseRange(today: DayKey): Range {
-  return { start: addDays(weekStart(today), -1), end: addDays(today, AGENDA_DAYS) };
+  return { start: addDays(weekStart(today), -1), end: addDays(today, AGENDA_DAYS + 2) };
 }
 
-// The week holding `day`, a day each side.
+// The week holding `day`, a day before it and two after.
 export function weekRange(day: DayKey): Range {
   const w = weekStart(day);
-  return { start: addDays(w, -1), end: addDays(w, 7) };
+  return { start: addDays(w, -1), end: addDays(w, 8) };
 }
 
 export const covers = (r: Range, inner: Range): boolean => r.start <= inner.start && inner.end <= r.end;

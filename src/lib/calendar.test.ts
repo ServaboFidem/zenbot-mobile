@@ -1,5 +1,5 @@
 import {
-  AGENDA_DAYS, agendaDays, baseRange, canPush, mergeEvents, rowTimes, covers, eventsPath, goesToGoogle, googleLine, otherZoneLine, whenText, readOnlyReason, shown, syncLine,
+  AGENDA_DAYS, agendaDays, baseRange, weekRange, canPush, mergeEvents, rowTimes, covers, eventsPath, goesToGoogle, googleLine, otherZoneLine, whenText, readOnlyReason, shown, syncLine,
   type CalStatus, type Calendar,
 } from './calendar';
 import { addDays, type CalEvent } from './dates';
@@ -22,7 +22,20 @@ const cal = (over: Partial<Calendar> = {}): Calendar => ({ id: 'c1', name: 'Main
 describe('ranges', () => {
   it('baseRange', () => {
     expect(AGENDA_DAYS).toBe(60);
-    expect(baseRange('2026-12-02')).toEqual({ start: '2026-11-29', end: '2027-01-31' });
+    // two days past today + 60: the harness compares UTC instants with day keys as text
+    expect(baseRange('2026-12-02')).toEqual({ start: '2026-11-29', end: '2027-02-02' });
+  });
+  it('weekRange', () => {
+    // Wednesday 2 December 2026: the week Mon 30 Nov to Sun 6 Dec, a day before, two days after
+    expect(weekRange('2026-12-02')).toEqual({ start: '2026-11-29', end: '2026-12-08' });
+    expect(weekRange('2026-12-06')).toEqual({ start: '2026-11-29', end: '2026-12-08' });
+  });
+  it('the week of today is covered by the base range, the next one past it is not', () => {
+    const base = baseRange('2026-12-02');
+    expect(covers(base, weekRange('2026-12-02'))).toBe(true);
+    expect(covers(base, weekRange('2027-01-31'))).toBe(true); // the agenda's last day, a Sunday
+    expect(covers(base, weekRange('2027-02-01'))).toBe(false);
+    expect(covers(base, weekRange('2026-11-29'))).toBe(false);
   });
   it('covers', () => {
     const r = { start: '2026-11-29', end: '2027-01-31' };
@@ -32,6 +45,26 @@ describe('ranges', () => {
   });
   it('eventsPath', () => {
     expect(eventsPath({ start: '2026-11-29', end: '2027-01-31' })).toBe('/calendar/events?start=2026-11-29&end=2027-01-31');
+  });
+});
+
+// The harness's own filter (src/events/store.py `events`): `start < :end AND end > :start`, compared as text.
+const harnessKeeps = (e: { start: string; end: string }, r: { start: string; end: string }) => e.start < r.end && e.end > r.start;
+
+describe('the ranges hold what the harness compares in UTC', () => {
+  const week = weekRange('2026-12-02'); // Mon 30 Nov to Sun 6 Dec
+  it('New York, Sunday 21:00 (Monday 02:00 UTC)', () => {
+    expect(harnessKeeps({ start: '2026-12-07T02:00:00Z', end: '2026-12-07T03:00:00Z' }, week)).toBe(true);
+  });
+  it('London, Sunday 23:30', () => {
+    expect(harnessKeeps({ start: '2026-12-06T23:30:00Z', end: '2026-12-07T00:30:00Z' }, week)).toBe(true);
+  });
+  it('Tokyo, Monday 00:30 (Sunday 15:30 UTC, the day before the week)', () => {
+    expect(harnessKeeps({ start: '2026-11-29T15:30:00Z', end: '2026-11-29T16:30:00Z' }, week)).toBe(true);
+  });
+  it("the agenda's last day, New York evening", () => {
+    const base = baseRange('2026-12-02'); // shows up to 31 Jan 2027
+    expect(harnessKeeps({ start: '2027-02-01T02:00:00Z', end: '2027-02-01T03:00:00Z' }, base)).toBe(true);
   });
 });
 
