@@ -11,11 +11,19 @@ export type HeldState = 'waiting' | 'checking' | 'refused';
 export interface Held { id: string; body: EventBody; heldAt: number; state: HeldState; error: string }
 export interface Outbox { host: string; items: Held[] }
 
+const STATES = ['waiting', 'checking', 'refused'];
+const isHeld = (h: unknown): h is Held => {
+  const x = h as Held | null;
+  return !!x && typeof x === 'object' && typeof x.id === 'string' && !!x.body && typeof x.body === 'object'
+    && STATES.includes(x.state) && typeof x.heldAt === 'number';
+};
+
 async function load(): Promise<Outbox | null> {
   try {
     const raw = await AsyncStorage.getItem(KEY);
     const v = raw ? JSON.parse(raw) : null;
-    return v && typeof v.host === 'string' && Array.isArray(v.items) ? v : null;
+    if (!v || typeof v.host !== 'string' || !Array.isArray(v.items)) return null;
+    return { host: v.host, items: v.items.filter(isHeld) };
   } catch {
     return null;
   }
@@ -26,11 +34,13 @@ export async function readOutbox(host: string): Promise<Held[]> {
   return o && o.host === host ? o.items : [];
 }
 
-export async function writeOutbox(host: string, items: Held[]): Promise<void> {
+// True when written: the caller must show an error on false, or the held event is silently lost.
+export async function writeOutbox(host: string, items: Held[]): Promise<boolean> {
   try {
     await AsyncStorage.setItem(KEY, JSON.stringify({ host, items }));
+    return true;
   } catch {
-    // a failing store only loses the unsent copy
+    return false;
   }
 }
 
@@ -52,10 +62,11 @@ export function hold(items: Held[], body: EventBody, state: 'waiting' | 'checkin
 }
 
 export const edit = (items: Held[], id: string, body: EventBody): Held[] =>
-  items.map(h => (h.id === id ? { ...h, body, state: 'waiting', error: '' } : h));
+  items.map(h => (h.id !== id ? h : h.state === 'refused' ? { ...h, body, state: 'waiting', error: '' } : { ...h, body }));
 
 export const discard = (items: Held[], id: string): Held[] => items.filter(h => h.id !== id);
 
+// `live` must be harness events only, never asEvent output.
 export const matchSent = (h: Held, live: CalEvent[]): boolean =>
   live.some(e => e.title === h.body.title && e.all_day === h.body.all_day && e.start === h.body.start && e.end === h.body.end);
 

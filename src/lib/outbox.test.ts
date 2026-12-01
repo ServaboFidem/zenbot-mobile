@@ -46,3 +46,18 @@ test('storage', async () => {
   await dropOutbox();
   expect(await unsentCount()).toBe(0);
 });
+
+test('writeOutbox returns false when the store fails', async () => {
+  const spy = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('full'));
+  expect(await writeOutbox('a', [held('x')])).toBe(false);
+  spy.mockRestore();
+  expect(await writeOutbox('a', [held('x')])).toBe(true);
+});
+test('edit keeps a checking item checking', () => {
+  const nb = { ...body, title: 'Dinner' };
+  expect(edit([held('a', 'checking')], 'a', nb)[0]).toMatchObject({ state: 'checking', body: nb });
+});
+test('a damaged list reads back without the bad elements', async () => {
+  await AsyncStorage.setItem('openzenbot.outbox', JSON.stringify({ host: 'a', items: [null, { id: 'z', state: 'waiting', heldAt: 1 }, held('ok')] }));
+  expect(await readOutbox('a')).toEqual([held('ok')]);
+});
