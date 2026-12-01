@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
+import { DayView } from '@/components/DayView';
 import { MainScreen } from '@/components/overlays';
 import { IconButton, T } from '@/components/ui';
 import { agendaDays, rowTimes, shown, syncLine } from '@/lib/calendar';
@@ -66,7 +67,7 @@ export default function EventsScreen() {
             </T>
           )
         )}
-        {view === 'day' && null /* the day view comes with its own task */}
+        {view === 'day' && <DayView rows={rows} />}
       </ScrollView>
     </MainScreen>
   );
