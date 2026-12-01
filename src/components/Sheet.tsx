@@ -6,8 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/lib/theme';
 import { Button } from './ui';
 
-export function ConfirmSheet({ visible, title, body, confirm, danger = true, onConfirm, onCancel }: {
-  visible: boolean; title: string; body?: string; confirm: string; danger?: boolean; onConfirm: () => void; onCancel: () => void;
+export function ConfirmSheet({ visible, title, body, confirm, danger = true, busy, cancel = 'Cancel', other, onConfirm, onCancel }: {
+  visible: boolean; title: string; body?: string; confirm: string; danger?: boolean; busy?: boolean; cancel?: string;
+  /** A third choice between confirm and cancel ("Not for me"). */
+  other?: { label: string; onPress: () => void };
+  onConfirm: () => void; onCancel: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -22,8 +25,9 @@ export function ConfirmSheet({ visible, title, body, confirm, danger = true, onC
           <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '600', color: t.ink }}>{title}</Text>
           {!!body && <Text style={{ fontSize: 15, color: t.muted }}>{body}</Text>}
           <View style={{ gap: 8, paddingTop: 8 }}>
-            <Button label={confirm} kind={danger ? 'danger' : 'primary'} onPress={onConfirm} />
-            <Button label="Cancel" kind="outline" onPress={onCancel} />
+            <Button label={confirm} kind={danger ? 'danger' : 'primary'} busy={busy} onPress={onConfirm} />
+            {other && <Button label={other.label} kind="outline" disabled={busy} onPress={other.onPress} />}
+            <Button label={cancel} kind="outline" disabled={busy} onPress={onCancel} />
           </View>
         </View>
       </View>
