@@ -2,16 +2,16 @@
 // `?day=&hour=`, an edit from `?id=` (a real id or `held:<id>`). Times are the phone's wall clock; the zone is
 // decided in `formToBody`.
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 
 import { MainScreen } from '@/components/overlays';
 import { ConfirmSheet } from '@/components/Sheet';
-import { Button, IconButton, T } from '@/components/ui';
+import { BackHeader, Button, IconButton, T } from '@/components/ui';
 import { goesToGoogle } from '@/lib/calendar';
 import { eventToForm, localZone, moveStart, newForm, todayKey, type CalEvent, type DayKey, type EventForm } from '@/lib/dates';
-import { DESCRIPTION_MAX, formChanged, formProblem, LOCATION_MAX, TITLE_MAX } from '@/lib/editor';
+import { CHECKING_LINE, DESCRIPTION_MAX, formChanged, formProblem, hourParam, LOCATION_MAX, TITLE_MAX } from '@/lib/editor';
 import { useTheme } from '@/lib/theme';
 import { useApp } from '@/state/app';
 import { useCalendar } from '@/state/calendar';
@@ -38,28 +38,50 @@ function initialForm(found: CalEvent | Held | undefined, day: string | undefined
   if (found && 'body' in found) return eventToForm({ ...found.body, id: '', origin: 'local' } as unknown as CalEvent, zone);
   if (found) return eventToForm(found, zone);
   const today = todayKey();
-  if (hour !== undefined && !Number.isNaN(Number(hour))) return newForm(day || today, Number(hour));
+  const h = hourParam(hour);
+  if (h !== null) return newForm(day || today, h);
   const next = (new Date().getHours() + 1) % 24;
   return newForm(day || today, day && day !== today ? 9 : next);
 }
 
 export default function EventEditor() {
-  const t = useTheme();
   const { id, day, hour } = useLocalSearchParams<{ id?: string; day?: string; hour?: string }>();
-  const { find, status, save } = useCalendar();
+  const { find } = useCalendar();
+  // the event is fixed at mount: if it later leaves the lists the editor keeps what it opened with, and an edit never
+  // turns into a new event
+  const [editing] = useState(() => (id ? find(String(id)) : undefined));
+  if (id && (!editing || ('body' in editing && editing.state === 'checking'))) {
+    return (
+      <MainScreen>
+        <BackHeader />
+        <T muted style={{ padding: 16 }}>{editing ? CHECKING_LINE : 'This event is no longer there.'}</T>
+      </MainScreen>
+    );
+  }
+  return <Editor editing={editing} day={day} hour={hour} />;
+}
+
+function Editor({ editing, day, hour }: { editing?: CalEvent | Held; day?: string; hour?: string }) {
+  const t = useTheme();
+  const { status, save } = useCalendar();
   const { connection, showToast } = useApp();
-  const editing = id ? find(String(id)) : undefined;
   const isHeld = !!editing && 'body' in editing;
   const [start] = useState(() => initialForm(editing, day, hour));
   const [form, setForm] = useState<EventForm>(start);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState('');
-  const left = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const inFlight = useRef(false);
 
-  const leave = () => { if (!left.current) { left.current = true; router.back(); } };
+  const leave = () => setLeaving(true);
   const set = (patch: Partial<EventForm>) => setForm(f => ({ ...f, ...patch }));
-  const close = () => (formChanged(start, form) ? setAsking(true) : leave());
+  const changed = formChanged(start, form);
+  const close = () => (changed ? setAsking(true) : leave());
+  // the back button and gesture ask too
+  usePreventRemove(changed && !leaving, () => setAsking(true));
+  // after the hook above, so its effect has lifted the block before going back
+  useEffect(() => { if (leaving) router.back(); }, [leaving]);
 
   const pickDate = (key: DayKey, apply: (k: DayKey) => void) => {
     DateTimePickerAndroid.open({
@@ -81,13 +103,14 @@ export default function EventEditor() {
   const offline = needsOnline && connection !== 'online';
 
   const onSave = async () => {
-    if (saving) return;
+    if (inFlight.current) return;
     const p = formProblem(form);
     if (p) { setError(p); return; }
     if (offline) { setError("Your computer can't be reached. Try again when it's back."); return; }
+    inFlight.current = true;
     setSaving(true);
     setError('');
-    const out = await save(form, editing);
+    const out = await save(form, editing).finally(() => { inFlight.current = false; });
     setSaving(false);
     if (out) { setError(out); return; }
     showToast(editing ? 'Event saved.' : 'Event added.');

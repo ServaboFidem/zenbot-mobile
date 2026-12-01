@@ -8,6 +8,7 @@ import { readCache, writeCache } from '@/lib/cache';
 import { baseRange, covers, eventsPath, mergeEvents, type Calendar, type CalStatus } from '@/lib/calendar';
 import { formToBody, localZone, todayKey, type CalEvent, type DayKey, type EventForm } from '@/lib/dates';
 import { HttpError, Unreachable } from '@/lib/http';
+import { CHECKING_LINE } from '@/lib/editor';
 import { discard, edit, readOutbox, writeOutbox, type Held } from '@/lib/outbox';
 import { useApp } from './app';
 
@@ -136,9 +137,11 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
 
   const save = async (form: EventForm, editing?: CalEvent | Held): Promise<string | null> => {
     const heldEdit = !!editing && 'body' in editing;
+    if (heldEdit && editing.state === 'checking') return CHECKING_LINE;
     const real = editing && !('body' in editing) ? editing : undefined;
     // a timed existing event keeps its own zone; a new or all-day one takes the phone's
-    const body = formToBody(form, localZone(), real && !real.all_day ? real.tz || undefined : undefined);
+    const own = real ? (real.all_day ? undefined : real.tz) : heldEdit ? (editing.body.all_day ? undefined : editing.body.tz) : undefined;
+    const body = formToBody(form, localZone(), own || undefined);
     if (heldEdit) {
       const next = edit(held, editing.id, body);
       if (!(await writeOutbox(host, next))) return "Couldn't change it on your phone.";

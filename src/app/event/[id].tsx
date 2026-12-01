@@ -7,6 +7,7 @@ import { ScrollView, View } from 'react-native';
 import { MainScreen } from '@/components/overlays';
 import { ConfirmSheet } from '@/components/Sheet';
 import { BackHeader, Button, Card, IconButton, T } from '@/components/ui';
+import { CHECKING_LINE } from '@/lib/editor';
 import { googleLine, otherZoneLine, readOnlyReason, whenText } from '@/lib/calendar';
 import { localZone, todayKey, type CalEvent } from '@/lib/dates';
 import { asEvent } from '@/lib/outbox';
@@ -36,6 +37,7 @@ export default function EventDetail() {
   const e: CalEvent & { held?: string; heldError?: string } = isHeld ? asEvent(found) : found;
   const online = connection === 'online';
   const editable = isHeld || e.editable;
+  const checking = isHeld && found.state === 'checking';
   const canAct = isHeld || (editable && online);
   const zone = localZone();
   const other = otherZoneLine(e, zone);
@@ -53,7 +55,7 @@ export default function EventDetail() {
 
   return (
     <MainScreen>
-      <BackHeader right={canAct ? <IconButton name="edit" label="Edit event" onPress={() => router.push(`/event/edit?id=${encodeURIComponent(String(id))}`)} /> : undefined} />
+      <BackHeader right={canAct && !checking ? <IconButton name="edit" label="Edit event" onPress={() => router.push(`/event/edit?id=${encodeURIComponent(String(id))}`)} /> : undefined} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
         <T style={{ fontSize: 26, fontWeight: '600' }}>{e.title || '(No title)'}</T>
         <Card style={{ gap: 8 }}>
@@ -68,6 +70,7 @@ export default function EventDetail() {
           {!!google?.error && <T style={{ color: t.dangerText }}>{google.error}</T>}
         </Card>
         {!!e.description && <T selectable>{e.description}</T>}
+        {checking && <T muted>{CHECKING_LINE}</T>}
         {!canAct && <T muted>{editable ? OFFLINE : readOnlyReason(e, status, calendars)}</T>}
         {!!error && <T style={{ color: t.dangerText }}>{error}</T>}
         {canAct && (

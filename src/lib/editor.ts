@@ -23,3 +23,12 @@ export function formProblem(f: EventForm): string {
   if (!f.all_day && (!TIME.test(f.startTime) || !TIME.test(f.endTime))) return NEED_TIMES;
   return '';
 }
+
+export const CHECKING_LINE = 'It may already be on your computer. You can change it once your computer is back.';
+
+/** The hour from a `hour` route param: a whole number 0 to 23, else null (absent). */
+export function hourParam(v: string | undefined): number | null {
+  if (v === undefined || !/^\d{1,2}$/.test(v.trim())) return null;
+  const n = Number(v);
+  return n >= 0 && n <= 23 ? n : null;
+}
