@@ -16,7 +16,8 @@ const LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const MIN_BLOCK = 44;
 const GUTTER = 48;
 
-export function DayView({ rows }: { rows: Row[] }) {
+// The picked day belongs to the Events screen: it survives switching to Agenda and back, and its + adds on it.
+export function DayView({ rows, day, setDay }: { rows: Row[]; day: DayKey; setDay: (d: DayKey) => void }) {
   const t = useTheme();
   const { refresh } = useCalendar();
   const zone = localZone();
@@ -26,7 +27,6 @@ export function DayView({ rows }: { rows: Row[] }) {
     return () => clearInterval(id);
   }, []);
   const today = todayKey(now, zone);
-  const [day, setDay] = useState<DayKey>(today);
 
   const go = (to: DayKey) => {
     setDay(to);

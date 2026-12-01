@@ -21,6 +21,7 @@ export default function EventsScreen() {
   const t = useTheme();
   const { events, calendars, status, held, loadedAt, refresh, sync, flush } = useCalendar();
   const [view, setView] = useState<Mode>('agenda');
+  const [day, setDay] = useState<DayKey>(() => todayKey(new Date(), localZone())); // the Day view's picked day
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(useCallback(() => {
@@ -47,7 +48,7 @@ export default function EventsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T style={{ fontSize: 28, fontWeight: '600' }}>Events</T>
-          <IconButton name="add" label="Add an event" onPress={() => router.push({ pathname: '/event/edit', params: { day: today } })}
+          <IconButton name="add" label="Add an event" onPress={() => router.push({ pathname: '/event/edit', params: { day: view === 'day' ? day : today } })}
             style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
         </View>
 
@@ -70,7 +71,7 @@ export default function EventsScreen() {
             </T>
           )
         )}
-        {view === 'day' && <DayView rows={rows} />}
+        {view === 'day' && <DayView rows={rows} day={day} setDay={setDay} />}
       </ScrollView>
     </MainScreen>
   );

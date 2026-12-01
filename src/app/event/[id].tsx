@@ -82,8 +82,10 @@ export default function EventDetail() {
       <ConfirmSheet
         visible={asking}
         title={isHeld ? 'Discard this event?' : 'Delete this event?'}
-        body={isHeld ? 'Discard this event? It was never sent to your computer.'
-          : "It is deleted from your computer's calendar too, and from Google when it's there."}
+        body={!isHeld ? "It is deleted from your computer's calendar too, and from Google when it's there."
+          : checking ? "It may already be on your computer. Discarding it here won't remove it there."
+          : found.state === 'refused' ? "Your computer didn't add it."
+          : 'It was never sent to your computer.'}
         confirm={isHeld ? 'Discard' : 'Delete event'}
         onConfirm={() => { if (!busy) void doRemove(); }}
         onCancel={() => setAsking(false)} />
