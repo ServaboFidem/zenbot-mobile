@@ -15,12 +15,20 @@ const live = (b: EventBody): CalEvent => ({
 });
 
 // An outbox in memory, the harness as a script of answers, and a record of what was asked.
-function harness(start: Held[], opts: { list?: (path: string) => CalEvent[] | Error; post?: (b: EventBody) => Error | null; writeFails?: number[] } = {}) {
+function harness(start: Held[], opts: {
+  list?: (path: string) => CalEvent[] | null | undefined | Error; post?: (b: EventBody) => Error | null; writeFails?: number[]; reach?: () => Error | null;
+} = {}) {
   let store = start;
   let writes = 0;
+  let reaches = 0;
   const posts: string[] = [];
   const lists: string[] = [];
   const deps: FlushDeps = {
+    reach: async () => {
+      reaches += 1;
+      const e = opts.reach?.();
+      if (e) throw e;
+    },
     read: async () => store,
     update: async change => {
       writes += 1;
@@ -32,7 +40,7 @@ function harness(start: Held[], opts: { list?: (path: string) => CalEvent[] | Er
       lists.push(path);
       const r = opts.list ? opts.list(path) : [];
       if (r instanceof Error) throw r;
-      return r;
+      return r as CalEvent[];
     },
     post: async b => {
       posts.push(b.title);
@@ -40,7 +48,7 @@ function harness(start: Held[], opts: { list?: (path: string) => CalEvent[] | Er
       if (e) throw e;
     },
   };
-  return { deps, posts, lists, stored: () => store };
+  return { deps, posts, lists, stored: () => store, reaches: () => reaches };
 }
 
 test('a checking item that is already on the computer is dropped without a POST', async () => {
@@ -179,6 +187,57 @@ test('nothing held: nothing asked, nothing changed', async () => {
   const h = harness([]);
   expect(await flushRound(h.deps, 'UTC')).toEqual({ items: [], changed: false, stopped: false });
   expect(h.posts).toEqual([]);
+  expect(h.reaches()).toBe(0);
+});
+
+test('a list answer that is not a list is "can\'t tell": no POST, the item stays checking', async () => {
+  for (const answer of [null, undefined]) {
+    const h = harness([held('a', 'checking'), held('b', 'waiting', 2)], { list: () => answer });
+    const out = await flushRound(h.deps, 'UTC');
+    expect(h.posts).toEqual([]);
+    expect(h.stored()).toEqual([held('a', 'checking'), held('b', 'waiting', 2)]);
+    expect(out.stopped).toBe(true);
+  }
+});
+
+test('the computer not answering its health check: nothing is marked and nothing is POSTed', async () => {
+  const h = harness([held('a', 'waiting', 1), held('b', 'checking', 2)], { reach: () => new Unreachable() });
+  const out = await flushRound(h.deps, 'UTC');
+  expect(h.reaches()).toBe(1);
+  expect(h.posts).toEqual([]);
+  expect(h.lists).toEqual([]);
+  expect(h.stored()).toEqual([held('a', 'waiting', 1), held('b', 'checking', 2)]);
+  expect(out).toEqual({ items: h.stored(), changed: false, stopped: true });
+});
+
+test('the health check is made once a round, before anything is marked', async () => {
+  const order: string[] = [];
+  const h = harness([held('a', 'waiting', 1), held('b', 'waiting', 2)]);
+  const { reach, update } = h.deps;
+  h.deps.reach = async () => { order.push('reach'); return reach(); };
+  h.deps.update = async c => { order.push('write'); return update(c); };
+  await flushRound(h.deps, 'UTC');
+  expect(h.reaches()).toBe(1);
+  expect(order[0]).toBe('reach');
+  expect(order.filter(x => x === 'reach')).toHaveLength(1);
+});
+
+test('a 400 (or any 4xx but 422) on the POST makes the item refused with the harness sentence', async () => {
+  const h = harness([held('a', 'waiting', 1), held('b', 'waiting', 2)], {
+    post: b => (b.title === 'a' ? new HttpError(400, 'Bad dates.') : b.title === 'b' ? new HttpError(404, '') : null),
+  });
+  const out = await flushRound(h.deps, 'UTC');
+  expect(h.posts).toEqual(['a', 'b']);
+  expect(h.stored()).toEqual([{ ...held('a', 'refused', 1), error: 'Bad dates.' }, { ...held('b', 'refused', 2), error: NOT_ADDED }]);
+  expect(out.stopped).toBe(false);
+});
+
+test('a 500 on the POST stops the round, the item stays checking', async () => {
+  const h = harness([held('a', 'waiting', 1), held('b', 'waiting', 2)], { post: () => new HttpError(500, 'Boom.') });
+  const out = await flushRound(h.deps, 'UTC');
+  expect(h.posts).toEqual(['a']);
+  expect(h.stored()).toEqual([held('a', 'checking', 1), held('b', 'waiting', 2)]);
+  expect(out.stopped).toBe(true);
 });
 
 describe('lookRange', () => {

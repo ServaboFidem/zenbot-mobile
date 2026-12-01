@@ -253,6 +253,11 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     flushing.current = true;
     try {
       const round = await flushRound({
+        // `/health` answers a bare `{ok: true}`; anything else (Tailscale's page, an empty body) is not the computer
+        reach: async () => {
+          const h = await load(c => c.request<{ ok?: unknown } | null>('GET', '/health'));
+          if (!h || typeof h !== 'object' || h.ok !== true) throw new Unreachable();
+        },
         read: () => readOutboxOrThrow(host),
         update,
         list: path => load(c => c.request<CalEvent[]>('GET', path)),

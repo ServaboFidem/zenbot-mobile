@@ -11,6 +11,9 @@ import { discard, matchSent, type Held } from './outbox';
 export const NOT_ADDED = "The event couldn't be added.";
 
 export interface FlushDeps {
+  /** One cheap request that the computer answers (GET /health); throws when it doesn't. Made once a round, before
+   *  anything is marked, so a stale "online" never turns waiting items into checking ones. */
+  reach(): Promise<void>;
   /** The outbox as stored now; throws when it can't be read (never answers an empty list for a failed read). */
   read(): Promise<Held[]>;
   /** Change the outbox as stored now and write it: the list written, or null when it could not be written.
@@ -39,6 +42,10 @@ export function lookRange(b: EventBody, zone: string): { start: DayKey; end: Day
   return { start: addDays(first, -1), end: addDays(last, 2) };
 }
 
+// The harness refused this event and will refuse it again: any 4xx but a request timeout or a rate limit, which say
+// nothing about the event. A 5xx may have come after the event was stored.
+const refuses = (status: number): boolean => status >= 400 && status < 500 && status !== 408 && status !== 429;
+
 const mark = (items: Held[], id: string, patch: Partial<Held>): Held[] => items.map(x => (x.id === id ? { ...x, ...patch } : x));
 
 export async function flushRound(deps: FlushDeps, zone: string): Promise<Round> {
@@ -58,6 +65,13 @@ export async function flushRound(deps: FlushDeps, zone: string): Promise<Round> 
     return true;
   };
   const stop = (): Round => ({ items, changed, stopped: true });
+  if (!order.length) return { items, changed, stopped: false };
+
+  try {
+    await deps.reach();
+  } catch {
+    return stop(); // nothing was marked or sent
+  }
 
   for (const id of order) {
     try {
@@ -75,14 +89,15 @@ export async function flushRound(deps: FlushDeps, zone: string): Promise<Round> 
     if (!h || h.state === 'refused') return true; // discarded, or refused, since the round began
 
     if (h.state === 'checking') {
-      let live: CalEvent[];
+      let got: unknown;
       try {
-        const got = await deps.list(eventsPath(lookRange(h.body, zone)));
-        live = Array.isArray(got) ? got : [];
+        got = await deps.list(eventsPath(lookRange(h.body, zone)));
       } catch {
         return false; // can't tell whether it landed: never send it blind
       }
-      if (matchSent(h, live)) {
+      // an answer that is not a list (an empty or non-JSON body) says nothing about what is there
+      if (!Array.isArray(got)) return false;
+      if (matchSent(h, got as CalEvent[])) {
         if (!(await save(now => discard(now, id)))) return false;
         changed = true;
         return true;
@@ -97,10 +112,10 @@ export async function flushRound(deps: FlushDeps, zone: string): Promise<Round> 
     try {
       await deps.post(out.body);
     } catch (err) {
-      if (err instanceof HttpError && err.status === 422) {
+      if (err instanceof HttpError && refuses(err.status)) {
         return save(now => mark(now, id, { state: 'refused', error: err.detail || NOT_ADDED }));
       }
-      // Unreachable, signed out, or any other answer: it may have landed, and it stays `checking`
+      // Unreachable, signed out, a 5xx, a timeout or a rate limit: it may have landed, and it stays `checking`
       items = await deps.read().catch(() => items);
       return false;
     }
