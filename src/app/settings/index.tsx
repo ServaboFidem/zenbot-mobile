@@ -1,5 +1,5 @@
-// Settings: the panels the phone has (Notifications, Speakers, Memory, Phone), then, dimmed under "On your computer",
-// the rest: those not on the phone yet, and those about the computer itself (models, keys, programs, folders).
+// Settings: the panels the phone has, then, dimmed under "On your computer", those about the computer itself (models,
+// keys, programs, folders), which are changed only there.
 import { router, type Href } from 'expo-router';
 import { Fragment } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -10,20 +10,19 @@ import type { IconName } from '@/lib/icon-paths';
 import { useTheme } from '@/lib/theme';
 
 const ON_COMPUTER = 'Open it on your computer.';
-const NOT_YET = 'Not on the phone yet. Open it on your computer.';
 
 const HERE: { icon: IconName; title: string; note: string; href: Href }[] = [
   { icon: 'alert', title: 'Notifications', note: 'The spoken briefing, text reminders and the morning digest', href: '/settings/notifications' },
   { icon: 'speaker_2', title: 'Speakers', note: 'Sonos, its volume limit, and the Wi-Fi speakers', href: '/settings/speakers' },
   { icon: 'brain_circuit', title: 'Memory', note: 'Dreaming, and the facts it learned', href: '/settings/memory' },
+  { icon: 'book_open', title: 'Skills', note: "SkillTuner's suggestions, and the skills installed", href: '/settings/skills' },
+  { icon: 'calendar_ltr', title: 'Calendar', note: 'Google, and which calendars come in', href: '/settings/calendar' },
   { icon: 'phone', title: 'Phone', note: 'Paired phones, and signing this phone out', href: '/settings/phone' },
+  { icon: 'list', title: 'Ledger', note: 'What ZenBot did, newest first', href: '/settings/ledger' },
+  { icon: 'info', title: 'About', note: 'This app, your computer, and the licence', href: '/settings/about' },
 ];
 
 const THERE: { icon: IconName; title: string; note: string }[] = [
-  { icon: 'book_open', title: 'Skills', note: NOT_YET },
-  { icon: 'calendar_ltr', title: 'Calendar', note: NOT_YET },
-  { icon: 'list', title: 'Ledger', note: NOT_YET },
-  { icon: 'info', title: 'About', note: NOT_YET },
   { icon: 'sparkle', title: 'Models', note: ON_COMPUTER },
   { icon: 'plug_connected', title: 'MCP servers', note: ON_COMPUTER },
   { icon: 'code', title: 'Programs', note: ON_COMPUTER },

@@ -63,6 +63,10 @@ function Root() {
           <Stack.Screen name="settings/briefing" />
           <Stack.Screen name="settings/speakers" />
           <Stack.Screen name="settings/memory" />
+          <Stack.Screen name="settings/skills" />
+          <Stack.Screen name="settings/calendar" />
+          <Stack.Screen name="settings/ledger" />
+          <Stack.Screen name="settings/about" />
         </Stack.Protected>
       </Stack>
       {blocking && (
