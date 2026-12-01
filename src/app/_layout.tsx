@@ -12,6 +12,7 @@ import { useTheme } from '@/lib/theme';
 import { machineOf } from '@/lib/pairing';
 import { AppProvider, useApp } from '@/state/app';
 import { CalendarProvider } from '@/state/calendar';
+import { DiscoverProvider } from '@/state/discover';
 import { ChatProvider } from '@/state/chat';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -51,6 +52,7 @@ function Root() {
           <Stack.Screen name="thread" />
           <Stack.Screen name="event/[id]" />
           <Stack.Screen name="event/edit" />
+          <Stack.Screen name="discover/[id]" />
         </Stack.Protected>
       </Stack>
       {blocking && (
@@ -71,7 +73,9 @@ function PairedChat() {
   return (
     <ChatProvider key={key}>
       <CalendarProvider key={key}>
-        <Root />
+        <DiscoverProvider key={key}>
+          <Root />
+        </DiscoverProvider>
       </CalendarProvider>
     </ChatProvider>
   );

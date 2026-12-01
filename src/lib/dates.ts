@@ -141,9 +141,14 @@ export function timeLabel(e: Span, zone: string = localZone(), key?: DayKey): st
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export function dayHeading(key: DayKey, today: DayKey): string {
+/** "Sat 21 Nov": a day key as the agenda, the cards and the event screens write it. */
+export function dayText(key: DayKey): string {
   const d = new Date(keyUtc(key));
-  const text = `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+}
+
+export function dayHeading(key: DayKey, today: DayKey): string {
+  const text = dayText(key);
   if (key === today) return `Today · ${text}`;
   if (key === addDays(today, 1)) return `Tomorrow · ${text}`;
   return text;

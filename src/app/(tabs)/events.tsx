@@ -1,9 +1,12 @@
-// Events: the built-in calendar on the owner's computer. Agenda lists what's coming from today; Day (a week strip
-// and a timeline) comes next. Calendar text is plain: anyone who invites the owner can write it.
+// Events: My calendar (the built-in calendar on the owner's computer: Agenda and Day), For you (the scout's picks)
+// and All events (every local event the computer last read). Calendar and listing text is plain: anyone who invites
+// the owner, or posts an event, can write it.
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 
+import { AllEvents } from '@/components/AllEvents';
+import { ForYou } from '@/components/ForYou';
 import { Icon } from '@/components/Icon';
 import { DayView } from '@/components/DayView';
 import { MainScreen } from '@/components/overlays';
@@ -16,10 +19,15 @@ import { useCalendar } from '@/state/calendar';
 
 type Row = CalEvent & { held?: HeldState };
 type Mode = 'agenda' | 'day';
+type Tab = 'calendar' | 'foryou' | 'all';
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'calendar', label: 'My calendar' }, { key: 'foryou', label: 'For you' }, { key: 'all', label: 'All events' },
+];
 
 export default function EventsScreen() {
   const t = useTheme();
   const { events, calendars, status, held, loadedAt, refresh, sync, flush } = useCalendar();
+  const [tab, setTab] = useState<Tab>('calendar');
   const [view, setView] = useState<Mode>('agenda');
   const [day, setDay] = useState<DayKey>(() => todayKey(new Date(), localZone())); // the Day view's picked day
   const [refreshing, setRefreshing] = useState(false);
@@ -44,13 +52,21 @@ export default function EventsScreen() {
 
   return (
     <MainScreen>
-      <ScrollView contentContainerStyle={{ gap: 16, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 16, gap: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T style={{ fontSize: 28, fontWeight: '600' }}>Events</T>
-          <IconButton name="add" label="Add an event" onPress={() => router.push({ pathname: '/event/edit', params: { day: view === 'day' ? day : today } })}
+          <IconButton name="add" label="Add an event" onPress={() => router.push({ pathname: '/event/edit', params: { day: tab === 'calendar' && view === 'day' ? day : today } })}
             style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
         </View>
+        <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: t.line }}>
+          {TABS.map(x => <Underline key={x.key} label={x.label} on={tab === x.key} onPress={() => setTab(x.key)} />)}
+        </View>
+      </View>
+      {tab === 'foryou' && <ForYou />}
+      {tab === 'all' && <AllEvents />}
+      {tab === 'calendar' && (
+      <ScrollView contentContainerStyle={{ gap: 16, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Chip label="Agenda" on={view === 'agenda'} onPress={() => setView('agenda')} />
@@ -73,7 +89,19 @@ export default function EventsScreen() {
         )}
         {view === 'day' && <DayView rows={rows} day={day} setDay={setDay} />}
       </ScrollView>
+      )}
     </MainScreen>
+  );
+}
+
+function Underline({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={onPress}
+      style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderBottomWidth: 2, marginBottom: -1,
+        borderBottomColor: on ? t.brandFill : 'transparent' }}>
+      <Text style={{ fontSize: 15, color: on ? t.brandText : t.muted, fontWeight: on ? '600' : '400' }}>{label}</Text>
+    </Pressable>
   );
 }
 
