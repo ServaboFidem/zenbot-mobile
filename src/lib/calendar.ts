@@ -69,11 +69,11 @@ export function readOnlyReason(e: CalEvent, s: CalStatus | null, calendars: Cale
 
 export const eventsPath = (r: Range): string => `/calendar/events?start=${r.start}&end=${r.end}`;
 
-// One list from the base range and a week loaded beside it: an id seen in both is the later list's copy.
+// One list from the base range and a week loaded beside it. Where an id is in both, the base list's copy wins: the
+// base is read again on every refresh, so its copy is never older than the week's.
 export function mergeEvents<E extends { id: string }>(base: E[], extra: E[]): E[] {
-  const byId = new Map<string, E>();
-  for (const e of [...base, ...extra]) byId.set(e.id, e);
-  return [...byId.values()];
+  const ids = new Set(base.map(e => e.id));
+  return [...base, ...extra.filter(e => !ids.has(e.id))];
 }
 
 type Span = Pick<CalEvent, 'all_day' | 'start' | 'end'>;

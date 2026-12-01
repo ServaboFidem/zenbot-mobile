@@ -2,7 +2,7 @@
 // loaded beside it for the day view), the calendars, Google's status and the events held on the phone. It belongs to
 // one pairing, like the chat state, and keeps the last answer in the cache for when the computer can't be reached.
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { readCache, writeCache } from '@/lib/cache';
 import { baseRange, covers, eventsPath, mergeEvents, type Calendar, type CalStatus } from '@/lib/calendar';
@@ -48,6 +48,13 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [held, setHeld] = useState<Held[]>([]);
   const host = pairing?.host ?? '';
+  // Refreshes overlap (focus, pull, after a sync, after a save): each kind of answer is applied only when it comes
+  // from the newest request of its kind, so an older answer never puts back an older list.
+  const baseSeq = useRef(0);
+  const weekSeq = useRef(0);
+  const infoSeq = useRef(0);
+  const weekAsked = useRef<Range | null>(null); // the week loaded beside the base range, read again with it
+  const statusNow = useRef<CalStatus | null>(null); // for sync(), which runs right after a refresh
 
   const readHeld = useCallback(async () => {
     if (host) setHeld(await readOutbox(host));
@@ -59,37 +66,51 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       if (!c) return;
       setBase(b => (b.length ? b : c.value.events ?? []));
       setCalendars(l => (l.length ? l : c.value.calendars ?? []));
-      setStatus(s => s ?? c.value.status ?? null);
+      if (!statusNow.current && c.value.status) {
+        statusNow.current = c.value.status;
+        setStatus(c.value.status);
+      }
       setLoadedAt(at => at ?? c.at);
     });
-    if (host) readOutbox(host).then(setHeld);
+    if (host) readOutbox(host).then(setHeld).catch(() => {});
   }, [host]);
 
   const refresh = useCallback(async (range?: Range) => {
     readHeld().catch(() => {});
     const whole = baseRange(todayKey());
-    const week = range && !covers(whole, range) ? range : null;
-    const [evs, cals, st] = await Promise.allSettled([
-      load(c => c.request<CalEvent[]>('GET', eventsPath(week ?? whole))),
+    const asked = range && !covers(whole, range) ? range : null;
+    if (asked) weekAsked.current = asked;
+    const doBase = !asked;
+    const week = asked ?? weekAsked.current;
+    const bn = doBase ? ++baseSeq.current : 0;
+    const wn = week ? ++weekSeq.current : 0;
+    const inN = ++infoSeq.current;
+    const none = Promise.resolve(null);
+    const [evs, wk, cals, st] = await Promise.allSettled([
+      doBase ? load(c => c.request<CalEvent[]>('GET', eventsPath(whole))) : none,
+      week ? load(c => c.request<CalEvent[]>('GET', eventsPath(week))) : none,
       load(c => c.request<Calendar[]>('GET', '/calendar/calendars')),
       load(c => c.request<CalStatus>('GET', '/calendar/status')),
     ]);
-    const list = evs.status === 'fulfilled' && Array.isArray(evs.value) ? evs.value : null;
-    const calList = cals.status === 'fulfilled' && Array.isArray(cals.value) ? cals.value : null;
-    const stat = st.status === 'fulfilled' && st.value && typeof st.value === 'object' ? st.value : null;
-    if (list && week) setExtra({ range: week, events: list });
-    else if (list) setBase(list);
+    const newest = inN === infoSeq.current;
+    const list = evs.status === 'fulfilled' && Array.isArray(evs.value) && bn === baseSeq.current ? evs.value : null;
+    const weekList = wk.status === 'fulfilled' && Array.isArray(wk.value) && wn === weekSeq.current ? wk.value : null;
+    const calList = newest && cals.status === 'fulfilled' && Array.isArray(cals.value) ? cals.value : null;
+    const stat = newest && st.status === 'fulfilled' && st.value && typeof st.value === 'object' ? st.value : null;
+    if (list) setBase(list);
+    if (week && weekList) setExtra({ range: week, events: weekList });
     if (calList) setCalendars(calList);
-    if (stat) setStatus(stat);
-    if (list || calList || stat) {
-      setLoadedAt(Date.now());
-      // only the agenda's range is cached: a week visited elsewhere is not what the offline agenda shows
-      if (!week) {
-        readCache<Cached>('calendar').then(prev => writeCache<Cached>('calendar', {
-          events: list ?? prev?.value.events ?? [],
+    if (stat) { statusNow.current = stat; setStatus(stat); }
+    if (list || weekList || calList || stat) setLoadedAt(Date.now());
+    // only the agenda's range is cached: a week visited elsewhere is not what the offline agenda shows
+    if (list) {
+      const prev = await readCache<Cached>('calendar');
+      if (bn === baseSeq.current) {
+        await writeCache<Cached>('calendar', {
+          events: list,
           calendars: calList ?? prev?.value.calendars ?? [],
           status: stat ?? prev?.value.status ?? null,
-        }));
+        });
       }
     }
   }, [load, readHeld]);
@@ -97,14 +118,15 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   // POST /calendar/sync waits for Google's whole run, so it goes outside load() with a long timeout: its failure
   // never marks the computer unreachable.
   const sync = useCallback(async () => {
-    if (!client || status?.google.state !== 'connected') return;
+    // the status as the last refresh read it, not as this render saw it
+    if (!client || statusNow.current?.google.state !== 'connected') return;
     try {
       await client.request('POST', '/calendar/sync', {}, { timeoutMs: 60_000 });
     } catch {
       // shown by the sync line once the status is read again
     }
     await refresh();
-  }, [client, status, refresh]);
+  }, [client, refresh]);
 
   const events = extra ? mergeEvents(base, extra.events) : base;
 

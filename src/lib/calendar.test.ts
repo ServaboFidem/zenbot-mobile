@@ -114,10 +114,10 @@ describe('readOnlyReason', () => {
 });
 
 describe('the agenda', () => {
-  it('mergeEvents keeps one of each id, the later list winning', () => {
-    const a = [ev({ id: 'a', title: 'old' }), ev({ id: 'b' })];
-    const b = [ev({ id: 'a', title: 'new' }), ev({ id: 'c' })];
-    expect(mergeEvents(a, b).map(e => `${e.id}:${e.title}`)).toEqual(['a:new', 'b:t', 'c:t']);
+  it('mergeEvents keeps one of each id, the base list winning where the two overlap', () => {
+    const base = [ev({ id: 'a', title: 'base' }), ev({ id: 'b' })];
+    const week = [ev({ id: 'a', title: 'week' }), ev({ id: 'c' })];
+    expect(mergeEvents(base, week).map(e => `${e.id}:${e.title}`)).toEqual(['a:base', 'b:t', 'c:t']);
   });
   it('agendaDays: today forward, AGENDA_DAYS ahead, days with nothing skipped, in order', () => {
     const list = [
