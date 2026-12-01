@@ -1,0 +1,48 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { CalEvent, EventBody } from './dates';
+import { OUTBOX_MAX, TOO_MANY, asEvent, discard, dropOutbox, edit, hold, matchSent, readOutbox, unsentCount, writeOutbox, type Held } from './outbox';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+
+const body: EventBody = { title: 'Lunch', location: '', description: '', all_day: false, start: '2026-12-02T17:00:00Z', end: '2026-12-02T18:00:00Z', tz: 'UTC' };
+const held = (id: string, state: Held['state'] = 'waiting', error = ''): Held => ({ id, body, heldAt: 1, state, error });
+
+beforeEach(async () => { await AsyncStorage.clear(); });
+
+test('hold appends with the state', () => {
+  const out = hold([held('a')], body, 'checking', 5, 'b');
+  expect(out).toEqual([held('a'), { id: 'b', body, heldAt: 5, state: 'checking', error: '' }]);
+});
+test('the 51st is refused', () => {
+  const full = Array.from({ length: OUTBOX_MAX }, (_, i) => held(String(i)));
+  expect(hold(full, body, 'waiting', 1, 'x')).toBe(TOO_MANY);
+});
+test('edit of a refused item makes it waiting', () => {
+  const nb = { ...body, title: 'Dinner' };
+  const items = [held('a', 'refused', 'No')];
+  const out = edit(items, 'a', nb) as Held[];
+  expect(out[0]).toEqual({ ...held('a'), body: nb, state: 'waiting', error: '' });
+  expect(items[0].state).toBe('refused');
+});
+test('discard', () => {
+  expect(discard([held('a'), held('b')], 'a')).toEqual([held('b')]);
+});
+test('matchSent', () => {
+  const live = (o: Partial<CalEvent>) => [{ ...asEvent(held('a')), ...o }] as CalEvent[];
+  expect(matchSent(held('a'), live({}))).toBe(true);
+  expect(matchSent(held('a'), live({ title: 'Other' }))).toBe(false);
+  expect(matchSent(held('a'), live({ end: '2026-12-02T19:00:00Z' }))).toBe(false);
+});
+test('asEvent', () => {
+  const e = asEvent(held('a', 'refused', 'No'));
+  expect(e).toMatchObject({ id: 'held:a', editable: false, origin: 'local', held: 'refused', heldError: 'No', title: 'Lunch' });
+});
+test('storage', async () => {
+  await writeOutbox('a', [held('x')]);
+  expect(await readOutbox('a')).toEqual([held('x')]);
+  expect(await readOutbox('b')).toEqual([]);
+  expect(await unsentCount()).toBe(1);
+  await dropOutbox();
+  expect(await unsentCount()).toBe(0);
+});

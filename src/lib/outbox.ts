@@ -1,0 +1,67 @@
+// New calendar events added while the computer could not be reached, kept until they are sent.
+// Not under cache.ts's prefix: sign-out clears the cache before the signed-out screen counts unsent events.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { CalEvent, EventBody } from './dates';
+
+const KEY = 'openzenbot.outbox';
+export const OUTBOX_MAX = 50;
+export const TOO_MANY = 'Too many events are waiting to be sent.';
+
+export type HeldState = 'waiting' | 'checking' | 'refused';
+export interface Held { id: string; body: EventBody; heldAt: number; state: HeldState; error: string }
+export interface Outbox { host: string; items: Held[] }
+
+async function load(): Promise<Outbox | null> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    return v && typeof v.host === 'string' && Array.isArray(v.items) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readOutbox(host: string): Promise<Held[]> {
+  const o = await load();
+  return o && o.host === host ? o.items : [];
+}
+
+export async function writeOutbox(host: string, items: Held[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEY, JSON.stringify({ host, items }));
+  } catch {
+    // a failing store only loses the unsent copy
+  }
+}
+
+export async function unsentCount(): Promise<number> {
+  return (await load())?.items.length ?? 0;
+}
+
+export async function dropOutbox(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(KEY);
+  } catch {
+    // nothing to drop
+  }
+}
+
+export function hold(items: Held[], body: EventBody, state: 'waiting' | 'checking', now: number, id: string): Held[] | typeof TOO_MANY {
+  if (items.length >= OUTBOX_MAX) return TOO_MANY;
+  return [...items, { id, body, heldAt: now, state, error: '' }];
+}
+
+export const edit = (items: Held[], id: string, body: EventBody): Held[] =>
+  items.map(h => (h.id === id ? { ...h, body, state: 'waiting', error: '' } : h));
+
+export const discard = (items: Held[], id: string): Held[] => items.filter(h => h.id !== id);
+
+export const matchSent = (h: Held, live: CalEvent[]): boolean =>
+  live.some(e => e.title === h.body.title && e.all_day === h.body.all_day && e.start === h.body.start && e.end === h.body.end);
+
+export function asEvent(h: Held): CalEvent & { held: HeldState; heldError: string } {
+  return {
+    ...h.body, id: 'held:' + h.id, origin: 'local', calendar_id: '', calendar_name: '', series_id: '',
+    editable: false, google_id: '', dirty: false, push_error: '', held: h.state, heldError: h.error,
+  };
+}
