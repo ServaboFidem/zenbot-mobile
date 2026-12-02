@@ -7,8 +7,8 @@
 import { describe, newlyPending, type Approval } from './approvals';
 import { HttpError, SignedOut, Unreachable, type Client } from './http';
 import {
-  approvalLine, briefingDate, briefingDue, enqueue, finished, isCurrent, type Queue, type Source, type Today,
-  type Utterance,
+  approvalLine, briefingDate, briefingDue, enqueue, finished, isCurrent, plainForSpeech, shouldReadReply,
+  type Queue, type Source, type Today, type Utterance,
 } from './speech';
 import { DEFAULT_PREFS, type SpeechPrefs } from './speechPrefs';
 import { OFFLINE } from './voice';
@@ -17,6 +17,8 @@ import type { SpeechEvent } from '../../modules/phonon';
 export const IDLE_MS = 10 * 60 * 1000;
 export const BRIEFING_TIMEOUT_MS = 45_000;
 export const BRIEFING_FAILED = "This morning's briefing could not be played.";
+export const NARRATE_TIMEOUT_MS = 30_000;
+const NARRATE_MAX = 20_000; // the route's own limit
 
 export interface PhononLike {
   available(): boolean;
@@ -59,6 +61,8 @@ export class Speaker {
   private client: Client | null = null;
   private knownApprovals: Approval[] | null = null;
   private checking = false;
+  private viewingBot: string | null = null;
+  private narrating = 0; // the token of a reply's narration on its way, 0 when none
   private listeners = new Set<() => void>();
   private sub: { remove(): void };
 
@@ -107,6 +111,34 @@ export class Speaker {
     const r = enqueue(this.q, u);
     this.q = r.q;
     if (r.start) this.begin(r.start);
+  }
+
+  /** The bot whose chat is on screen, or null. Leaving it stops its reply being read and a narration on its way. */
+  setViewingBot(id: string | null) {
+    if (id === this.viewingBot) return;
+    this.viewingBot = id;
+    if (this.speaking === 'reply' || (this.narrating && this.narrating === this.latest)) this.stop();
+  }
+
+  /** A reply that just finished. Read aloud only with the switch on, its chat on screen and the message sent from this
+   *  phone: in the Narrator's words, else the phone's own plain text; not if something newer was asked meanwhile. */
+  async replyFinished(botId: string, reply: string, outcome: string, startedHere: boolean): Promise<void> {
+    const client = this.client;
+    if (!client || outcome !== 'done' || !reply.trim() || !this.canSpeak()) return;
+    if (!shouldReadReply({ on: this.prefs.readReplies, viewingBot: this.viewingBot, botId, startedHere })) return;
+    const token = this.take();
+    this.narrating = token;
+    let text: string;
+    try {
+      const r = await client.request<{ text?: string }>('POST', '/speech/narrate', { text: reply.slice(0, NARRATE_MAX) },
+        { timeoutMs: NARRATE_TIMEOUT_MS });
+      text = typeof r?.text === 'string' && r.text.trim() ? r.text : plainForSpeech(reply);
+    } catch {
+      text = plainForSpeech(reply);
+    } finally {
+      if (this.narrating === token) this.narrating = 0;
+    }
+    if (isCurrent(token, this.latest)) this.say('reply', text);
   }
 
   /** A token for a slow answer: `isCurrent(token, speaker.current())` once it lands. */

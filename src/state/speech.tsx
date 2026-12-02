@@ -30,6 +30,8 @@ interface SpeechValue {
   say(source: Source, text: string): void;
   stop(): void;
   playBriefing(): Promise<void>;
+  /** The bot whose chat is on screen, or null when none is. */
+  setViewingBot(id: string | null): void;
 }
 
 const Ctx = createContext<SpeechValue | null>(null);
@@ -49,7 +51,7 @@ function voiceDeps(client: Client): VoiceDeps {
 
 export function SpeechProvider({ children }: { children: ReactNode }) {
   const { status, client, approvals, approvalsCheckedAt, showToast } = useApp();
-  const { bots } = useChat();
+  const { bots, onReplyFinished } = useChat();
   const pathname = usePathname();
   const [speaker] = useState(() => new Speaker({
     phonon: Phonon, dir: modelDir(fileOps.root), toast: text => showToast(text),
@@ -110,6 +112,10 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
     speaker.approvals(approvals, approvalsCheckedAt !== null, id => botName(bots, id), pathname);
   }, [speaker, approvals, approvalsCheckedAt, bots, pathname]);
 
+  useEffect(() => onReplyFinished((botId, reply, outcome, startedHere) => {
+    speaker.replyFinished(botId, reply, outcome, startedHere).catch(() => {});
+  }), [speaker, onReplyFinished]);
+
   const setPref = useCallback(async <K extends keyof SpeechPrefs>(k: K, v: SpeechPrefs[K]) => {
     const next = { ...speaker.prefs, [k]: v };
     speaker.setPrefs(next);
@@ -148,6 +154,7 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
     say: (source, text) => speaker.say(source, text),
     stop: () => speaker.stop(),
     playBriefing: () => speaker.playBriefing(),
+    setViewingBot: id => speaker.setViewingBot(id),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

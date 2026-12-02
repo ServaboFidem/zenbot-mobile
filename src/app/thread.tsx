@@ -17,6 +17,7 @@ import { MONO, useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
 import { ASSISTANT_ID, useChat } from '@/state/chat';
+import { useSpeech } from '@/state/speech';
 
 export default function Thread() {
   const t = useTheme();
@@ -26,6 +27,10 @@ export default function Thread() {
   const zen = botId === ASSISTANT_ID;
   const { bots, conversations, running, sending, error, notice, open, send, stop, clearError, loadBots } = useChat();
   const { client, approvals, connection, showToast } = useApp();
+  const speech = useSpeech();
+  const { setViewingBot, stop: stopSpeech } = speech;
+  const canRead = speech.available && speech.voice.state === 'ready';
+  const reading = speech.prefs.readReplies;
   const [draft, setDraft] = useState('');
   const [newTopic, setNewTopic] = useState(false);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -41,9 +46,16 @@ export default function Thread() {
     if (!bots.length) loadBots().catch(() => {});
   }, [botId, open, clearError, bots.length, loadBots]));
 
+  // replies are read aloud only while their chat is on screen
+  useFocusEffect(useCallback(() => {
+    setViewingBot(botId);
+    return () => setViewingBot(null);
+  }, [botId, setViewingBot]));
+
   useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50); }, [exchanges.length, live?.live.text, live?.live.steps.length]);
 
   const submit = async (text: string, opts: { answersTo?: string } = {}) => {
+    stopSpeech(); // a new message: the last reply's reading is over
     try {
       await send(botId, text, { newTopic: zen && newTopic, ...opts });
       if (!opts.answersTo) setDraft('');
@@ -68,6 +80,11 @@ export default function Thread() {
           <T style={{ fontWeight: '600' }}>{name}</T>
           <T muted style={{ fontSize: 12 }} numberOfLines={1}>{subtitle}</T>
         </View>
+        {canRead && (
+          <IconButton name={reading ? 'speaker_2' : 'speaker_mute'} label="Read replies aloud"
+            color={reading ? t.brandText : t.muted}
+            onPress={() => speech.setPref('readReplies', !reading).catch(() => {})} />
+        )}
         {zen && (
           <Pressable accessibilityRole="switch" accessibilityState={{ checked: newTopic }} onPress={() => setNewTopic(v => !v)}
             accessibilityHint="The next message starts a new room instead of continuing a matching one"

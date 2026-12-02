@@ -244,3 +244,95 @@ describe('Speaker', () => {
     expect(s.speaking).toBe('reply');
   });
 });
+
+describe('Speaker and replies', () => {
+  function withNarrator(answer: () => Promise<unknown>) {
+    const m = make();
+    const calls: { path: string; body: unknown }[] = [];
+    m.s.setClient({
+      host: 'a.b.ts.net',
+      request: jest.fn(async (method: string, path: string, body?: unknown) => {
+        calls.push({ path, body });
+        return answer();
+      }),
+    } as unknown as Client);
+    m.s.setPrefs({ ...DEFAULT_PREFS, readReplies: true });
+    return { ...m, calls };
+  }
+
+  it('a reply finished in the open chat is narrated then said', async () => {
+    const { s, phonon, calls } = withNarrator(async () => ({ text: 'Spoken words.' }));
+    s.setViewingBot('zen');
+    await s.replyFinished('zen', '# A reply', 'done', true);
+    await flush();
+    expect(calls).toEqual([{ path: '/speech/narrate', body: { text: '# A reply' } }]);
+    expect(phonon.spoken.map(x => x.text)).toEqual(['Spoken words.']);
+    expect(s.speaking).toBe('reply');
+  });
+
+  it('a reply in another chat, one not started here, one that failed, or with the switch off is not said', async () => {
+    const { s, phonon, calls } = withNarrator(async () => ({ text: 'Spoken words.' }));
+    s.setViewingBot('zen');
+    await s.replyFinished('other', 'x', 'done', true);
+    await s.replyFinished('zen', 'x', 'done', false);
+    await s.replyFinished('zen', 'x', 'failed', true);
+    await s.replyFinished('zen', '   ', 'done', true);
+    s.setPrefs({ ...DEFAULT_PREFS, readReplies: false });
+    await s.replyFinished('zen', 'x', 'done', true);
+    await flush();
+    expect(calls).toEqual([]);
+    expect(phonon.spoken).toEqual([]);
+  });
+
+  it("a failed narration falls back to the phone's plain text", async () => {
+    const { s, phonon } = withNarrator(async () => { throw new HttpError(409, 'No Narrator bot is loaded, so replies cannot be read aloud.'); });
+    s.setViewingBot('zen');
+    await s.replyFinished('zen', '# Title\n\nSome **bold** text.', 'done', true);
+    await flush();
+    expect(phonon.spoken.map(x => x.text)).toEqual(['Title. Some bold text.']);
+  });
+
+  it('a narration answering after a new message was sent is dropped', async () => {
+    let answer!: (v: unknown) => void;
+    const { s, phonon } = withNarrator(() => new Promise(r => { answer = r; }));
+    s.setViewingBot('zen');
+    const p = s.replyFinished('zen', 'x', 'done', true);
+    await flush();
+    s.stop(); // what sending a new message does
+    answer({ text: 'Too late.' });
+    await p;
+    await flush();
+    expect(phonon.spoken).toEqual([]);
+  });
+
+  it('leaving the chat stops a reply being read, and a narration on its way', async () => {
+    const { s, phonon } = withNarrator(async () => ({ text: 'Spoken words.' }));
+    s.setViewingBot('zen');
+    await s.replyFinished('zen', 'x', 'done', true);
+    await flush();
+    expect(s.speaking).toBe('reply');
+    s.setViewingBot(null);
+    expect(phonon.calls).toContain('stop');
+    expect(s.speaking).toBeNull();
+  });
+
+  it('leaving the chat does not stop the briefing', async () => {
+    const { s, phonon } = withNarrator(async () => ({ text: 'x' }));
+    s.setViewingBot('zen');
+    s.say('briefing', 'Good morning.');
+    await flush();
+    s.setViewingBot(null);
+    expect(s.speaking).toBe('briefing');
+    expect(phonon.calls).not.toContain('stop');
+  });
+
+  it('turning the switch off stops speech', async () => {
+    const { s, phonon } = withNarrator(async () => ({ text: 'Spoken words.' }));
+    s.setViewingBot('zen');
+    await s.replyFinished('zen', 'x', 'done', true);
+    await flush();
+    s.setPrefs({ ...DEFAULT_PREFS, readReplies: false });
+    expect(phonon.calls).toContain('stop');
+    expect(s.speaking).toBeNull();
+  });
+});
