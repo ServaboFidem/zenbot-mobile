@@ -127,7 +127,7 @@ describe('shouldReadReply', () => {
 });
 
 describe('the fixed sentences', () => {
-  it('are the spec's', () => {
+  it('are the ones the spec fixes', () => {
     expect(CANT_SPEAK).toBe("This phone can't make speech.");
     expect(GETTING_BRIEFING).toBe("Getting this morning's briefing…");
   });
