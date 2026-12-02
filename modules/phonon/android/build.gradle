@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.openzenbot'
+version = '1.0.0'
+
+android {
+  namespace "dev.openzenbot.phonon"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // PhononTTS.kt calls libptts_ffi.so through JNA; the aar carries libjnidispatch.so for each ABI
+  implementation "net.java.dev.jna:jna:5.17.0@aar"
+  testImplementation 'junit:junit:4.13.2'
+}
