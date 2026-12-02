@@ -42,12 +42,17 @@ interface ChatValue {
   sending: string | null; // the bot a send is on its way to
   error: string;
   loadBots(): Promise<void>;
-  open(botId: string): Promise<void>;
+  open(botId: string): Promise<Conversation | null>;
   send(botId: string, text: string, opts?: { newTopic?: boolean; answersTo?: string }): Promise<void>;
   stop(): Promise<void>;
   clearError(): void;
   notice: string;
+  /** Called when a reply this app started (a followed session) has ended and its conversation is read again:
+   *  the bot, its reply, the exchange's outcome, and that it was sent from this phone. Answers an unsubscribe. */
+  onReplyFinished(fn: ReplyListener): () => void;
 }
+
+export type ReplyListener = (botId: string, reply: string, outcome: string, startedHere: boolean) => void;
 
 const Ctx = createContext<ChatValue | null>(null);
 
@@ -66,6 +71,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const stopStream = useRef<(() => void) | null>(null);
+  const replyListeners = useRef(new Set<ReplyListener>());
 
   useEffect(() => () => stopStream.current?.(), []);
 
@@ -78,7 +84,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     readCache<Bot[]>('bots').then(c => c && setBots(b => (b.length ? b : c.value)));
   }, []);
 
-  const open = useCallback(async (botId: string) => {
+  const open = useCallback(async (botId: string): Promise<Conversation | null> => {
     const cached = await readCache<Conversation | null>(`conversation.${botId}`);
     if (cached) setConversations(m => (botId in m ? m : { ...m, [botId]: cached.value }));
     const list = await load(c => c.request<{ current: string | null }>('GET', `/bots/${encodeURIComponent(botId)}/conversations`));
@@ -87,6 +93,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       : null;
     setConversations(m => ({ ...m, [botId]: record }));
     writeCache(`conversation.${botId}`, record);
+    return record;
   }, [load]);
 
   const follow = useCallback((botId: string, sessionId: string, text: string) => {
@@ -103,7 +110,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           // the stream is over: read the conversation again, which now holds the reply
           stopStream.current = null;
           if (e.kind === 'error' && e.data?.reason === 'unreachable') setError("Lost touch with ZenBot while it was replying. The reply shows here once it can be reached.");
+          // only startTask follows a session, so every reply that ends here was sent from this phone
           open(botId)
+            .then(record => {
+              const x = record?.exchanges.find(ex => ex.session_id === sessionId);
+              if (x) for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, true);
+            })
             .catch(() => {})
             .finally(() => setRunning(r => (r && r.sessionId === sessionId ? null : r)));
         }
@@ -157,8 +169,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     await load(c => c.request('POST', `/sessions/${encodeURIComponent(running.sessionId)}/stop`, {}));
   }, [running, load]);
 
+  const onReplyFinished = useCallback((fn: ReplyListener) => {
+    const set = replyListeners.current;
+    set.add(fn);
+    return () => { set.delete(fn); };
+  }, []);
+
   return (
-    <Ctx.Provider value={{ bots, conversations, running, sending, error, notice, loadBots, open, send, stop, clearError: () => setError('') }}>
+    <Ctx.Provider value={{ bots, conversations, running, sending, error, notice, loadBots, open, send, stop, clearError: () => setError(''), onReplyFinished }}>
       {children}
     </Ctx.Provider>
   );

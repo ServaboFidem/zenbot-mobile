@@ -31,6 +31,27 @@ export class HttpError extends Error {
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** A download that did not finish: `status` when the harness answered with one, none when the connection failed. */
+export class DownloadFailed extends Error {
+  constructor(readonly status?: number) {
+    super(status ? `HTTP ${status}` : 'download failed');
+    this.name = 'DownloadFailed';
+  }
+}
+
+/** Writes a URL's body to a `file://` URI, reporting bytes written; rejects with DownloadFailed. */
+export type Downloader = (url: string, dest: string,
+  opts: { headers: Record<string, string>; onProgress: (bytes: number) => void; signal: AbortSignal }) => Promise<void>;
+
+/** The HTTP status in expo-file-system's failed download ("response has status: 409"), or none for a failed
+ *  connection, whose message may hold an address (a tailnet one starts with 100). */
+export function downloadStatus(message: string): number | undefined {
+  const m = /response has status: ([1-5]\d\d)\b/.exec(message);
+  return m ? Number(m[1]) : undefined;
+}
+
+const noDownloader: Downloader = () => Promise.reject(new DownloadFailed());
+
 /** True only for the middleware's own answer: a body of one key, `detail`, with exactly that sentence. */
 export function isSignInRequired(status: number, body: unknown): boolean {
   if (status !== 401 || !body || typeof body !== 'object' || Array.isArray(body)) return false;
@@ -64,6 +85,9 @@ export interface Client {
   url(path: string): string;
   /** Headers for a request made outside `request` (the event stream). */
   headers(): Record<string, string>;
+  /** A file from the harness, written to `dest` (a `file://` URI). Fails as `request` does, and deletes `dest` on any
+   *  failure. Gives up after TIMEOUT_MS with no bytes, however long the whole download takes. */
+  download(path: string, dest: string, onProgress?: (bytes: number) => void, signal?: AbortSignal): Promise<void>;
 }
 
 export interface ClientOptions {
@@ -72,9 +96,13 @@ export interface ClientOptions {
   fetch?: Fetch;
   /** Called once per SignedOut, before it is thrown: the app clears the credential and shows Signed out. */
   onSignedOut?: () => void;
+  /** Writes a download to disk (`fileDownload.ts` in the app); `remove` deletes a file, missing or not. */
+  downloader?: Downloader;
+  remove?: (uri: string) => Promise<void>;
 }
 
-export function makeClient({ host, credential, fetch: f = globalThis.fetch as Fetch, onSignedOut }: ClientOptions): Client {
+export function makeClient({ host, credential, fetch: f = globalThis.fetch as Fetch, onSignedOut,
+  downloader = noDownloader, remove = async () => {} }: ClientOptions): Client {
   const base = `https://${host}`;
   const headers = (): Record<string, string> => {
     const h: Record<string, string> = { Accept: 'application/json' };
@@ -118,5 +146,32 @@ export function makeClient({ host, credential, fetch: f = globalThis.fetch as Fe
     throw new HttpError(res.status, detailOf(data));
   }
 
-  return { host, request, url: path => `${base}${path}`, headers };
+  async function download(path: string, dest: string, onProgress?: (bytes: number) => void, signal?: AbortSignal) {
+    const ctrl = new AbortController();
+    let timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    const moved = (bytes: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+      onProgress?.(bytes);
+    };
+    const cancel = () => ctrl.abort();
+    signal?.addEventListener('abort', cancel);
+    if (signal?.aborted) ctrl.abort();
+    try {
+      await downloader(`${base}${path}`, dest, { headers: headers(), onProgress: moved, signal: ctrl.signal });
+    } catch (e) {
+      await remove(dest).catch(() => {});
+      const status = e instanceof DownloadFailed ? e.status : undefined;
+      if (!status || ctrl.signal.aborted) throw new Unreachable();
+      // the download's own failure carries no body: ask once more through `request`, which reads the sentence and
+      // decides signed out by the exact body
+      if (status === 401) await request('GET', '/speech/phone/status');
+      throw new HttpError(status, '');
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+    }
+  }
+
+  return { host, request, url: path => `${base}${path}`, headers, download };
 }

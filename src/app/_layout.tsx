@@ -14,6 +14,7 @@ import { AppProvider, useApp } from '@/state/app';
 import { CalendarProvider } from '@/state/calendar';
 import { DiscoverProvider } from '@/state/discover';
 import { ChatProvider } from '@/state/chat';
+import { SpeechProvider } from '@/state/speech';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -63,6 +64,7 @@ function Root() {
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/phone" />
           <Stack.Screen name="settings/notifications" />
+          <Stack.Screen name="settings/voice" />
           <Stack.Screen name="settings/briefing" />
           <Stack.Screen name="settings/speakers" />
           <Stack.Screen name="settings/memory" />
@@ -83,17 +85,20 @@ function Root() {
   );
 }
 
-/** Chat and calendar state belong to one pairing: a new or forgotten pairing starts them afresh, and its stream stops. */
+/** Chat, speech and calendar state belong to one pairing: a new or forgotten pairing starts them afresh, and its stream
+ *  stops. Speech sits inside chat: it names an approval's bot from the chat's bots list. */
 function PairedChat() {
   const { pairing } = useApp();
   const key = pairing ? `${pairing.host}/${pairing.phoneId}` : 'none';
   return (
     <ChatProvider key={key}>
-      <CalendarProvider key={key}>
-        <DiscoverProvider key={key}>
-          <Root />
-        </DiscoverProvider>
-      </CalendarProvider>
+      <SpeechProvider key={key}>
+        <CalendarProvider key={key}>
+          <DiscoverProvider key={key}>
+            <Root />
+          </DiscoverProvider>
+        </CalendarProvider>
+      </SpeechProvider>
     </ChatProvider>
   );
 }

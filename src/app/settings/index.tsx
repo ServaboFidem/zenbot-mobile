@@ -13,6 +13,7 @@ const ON_COMPUTER = 'Open it on your computer.';
 
 const HERE: { icon: IconName; title: string; note: string; href: Href }[] = [
   { icon: 'alert', title: 'Notifications', note: 'The spoken briefing, text reminders and the morning digest', href: '/settings/notifications' },
+  { icon: 'speaker_2', title: 'Voice', note: 'Replies, approvals and the briefing read aloud on this phone', href: '/settings/voice' },
   { icon: 'speaker_2', title: 'Speakers', note: 'Sonos, its volume limit, and the Wi-Fi speakers', href: '/settings/speakers' },
   { icon: 'brain_circuit', title: 'Memory', note: 'Dreaming, and the facts it learned', href: '/settings/memory' },
   { icon: 'book_open', title: 'Skills', note: "SkillTuner's suggestions, and the skills installed", href: '/settings/skills' },
