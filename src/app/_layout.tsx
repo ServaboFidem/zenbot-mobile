@@ -64,6 +64,7 @@ function Root() {
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/phone" />
           <Stack.Screen name="settings/notifications" />
+          <Stack.Screen name="settings/voice" />
           <Stack.Screen name="settings/briefing" />
           <Stack.Screen name="settings/speakers" />
           <Stack.Screen name="settings/memory" />

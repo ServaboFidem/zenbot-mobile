@@ -111,3 +111,21 @@ export async function removeVoice(d: VoiceDeps): Promise<void> {
     await d.remove(`${path(d, f)}.part`);
   }
 }
+
+const MB = (bytes: number) => Math.round(bytes / 1_000_000);
+
+/** One line for Settings › Voice. */
+export function voiceLine(v: VoiceState): string {
+  switch (v.state) {
+    case 'ready':
+      return 'Ready: Easton.';
+    case 'downloading':
+      return `Downloading… ${Math.floor(v.done / 1_000_000)} of ${MB(VOICE_TOTAL)} MB`;
+    case 'failed':
+      if (v.error) return v.error;
+      break;
+    default:
+      break;
+  }
+  return `Not downloaded. About ${MB(VOICE_TOTAL)} MB, from your computer.`;
+}

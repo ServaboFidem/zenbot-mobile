@@ -1,5 +1,5 @@
 import { HttpError, type Client } from './http';
-import { VOICE_FILES, VOICE_TOTAL, checkVoice, downloadVoice, modelDir, removeVoice, type VoiceDeps, type VoiceState } from './voice';
+import { VOICE_FILES, VOICE_TOTAL, checkVoice, downloadVoice, modelDir, removeVoice, voiceLine, type VoiceDeps, type VoiceState } from './voice';
 
 const ROOT = 'file:///data/files/';
 const DIR = modelDir(ROOT);
@@ -148,5 +148,16 @@ describe('voice', () => {
     expect(await checkVoice(deps(w))).toBe(false);
     w.files.delete(local('model.q8.gguf'));
     expect(await checkVoice(deps(w))).toBe(false);
+  });
+});
+
+describe('voiceLine', () => {
+  it('says where the voice stands', () => {
+    expect(voiceLine({ state: 'absent', done: 0, error: '' })).toBe('Not downloaded. About 65 MB, from your computer.');
+    expect(voiceLine({ state: 'downloading', done: 23_400_000, error: '' })).toBe('Downloading… 23 of 65 MB');
+    expect(voiceLine({ state: 'downloading', done: 0, error: '' })).toBe('Downloading… 0 of 65 MB');
+    expect(voiceLine({ state: 'ready', done: 0, error: '' })).toBe('Ready: Easton.');
+    expect(voiceLine({ state: 'failed', done: 0, error: 'The download stopped.' })).toBe('The download stopped.');
+    expect(voiceLine({ state: 'failed', done: 0, error: '' })).toBe('Not downloaded. About 65 MB, from your computer.');
   });
 });
