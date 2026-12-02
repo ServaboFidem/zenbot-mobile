@@ -112,8 +112,10 @@ export default function HomeScreen() {
             <SectionLabel>Running</SectionLabel>
             <Card>
               {running.map((s, i) => (
-                <Pressable key={s.id} accessibilityRole="button" disabled={!!s.room_id}
-                  onPress={() => router.push({ pathname: '/thread', params: { bot: s.bot_id } })}
+                <Pressable key={s.id} accessibilityRole="button"
+                  onPress={() => (s.room_id
+                    ? router.push({ pathname: '/rooms/[id]', params: { id: s.room_id } })
+                    : router.push({ pathname: '/thread', params: { bot: s.bot_id } }))}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
                   <Icon name="clock" color={t.brandText} />
                   <View style={{ flex: 1 }}>
@@ -122,7 +124,7 @@ export default function HomeScreen() {
                       {botName(bots, s.bot_id)} · {s.state === 'waiting_approval' ? 'waiting on your approval' : s.state === 'paused' ? 'paused' : `step ${s.steps + 1}`}
                     </T>
                   </View>
-                  {!s.room_id && <Icon name="chevron_right" size={16} color={t.ink} />}
+                  <Icon name="chevron_right" size={16} color={t.ink} />
                 </Pressable>
               ))}
             </Card>
