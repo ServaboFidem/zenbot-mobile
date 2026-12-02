@@ -267,10 +267,15 @@ which has no tailnet: its unreachable states, the editor and its date and time p
 and held events added, edited and discarded. Beyond that it has run only in unit tests: no real save, delete, sync or
 send of a held event has happened against a real harness.
 
-Speech on the phone: Phonon with the Easton voice was heard on the owner's Galaxy S22 from a test build (2026-12-01),
-before the app's speech was built. The Speaker's rules ran only in unit tests (a fake Phonon and client); the voice's
-download from a real computer, Settings › Voice, the chat's speaker button, approvals read aloud, the Home card and the
-briefing on opening the app are checked on the phone with the release build (see the PR).
+Speech on the phone ran on the owner's Galaxy S22 with the release (R8) build against the real harness (2026-12-02):
+Settings › Voice downloaded the voice from the computer (which fetched it from Hugging Face first) to Ready: Easton;
+Play a sample played and turned back from Stop; with Read replies aloud on, a reply to a message sent from the phone was
+narrated by the computer and spoken; an approval was spoken as "ZenBot wants to run a command that reaches ZenBot's
+private folders." with no command; Home's card played the briefing (the computer built it once and handed the same text
+to a second Play), Stop ended it within a second, and going to the home screen stopped it. Each was confirmed by Android's
+audio state (an AudioTrack started, 24 kHz mono, assistant speech, ducking focus), not by ear. Not seen: the automatic
+briefing on opening the app at its time, silent or Do Not Disturb, a phone without dotprod and fp16, Remove, a download
+cut off part-way, and a briefing Sonos is still playing.
 
 For you and All events ran on the emulator against a stand-in for the harness's `/discover` routes (2026-12-01): the
 tabs, cards with pictures, Add to calendar (the times sent were the listing's own: 7:30 PM in New York as 00:30 UTC),
