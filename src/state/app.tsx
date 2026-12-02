@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { clearPairing, loadPairing, savePairing, type Pairing } from '@/lib/auth';
 import { pendingOf, newlyPending, type Approval } from '@/lib/approvals';
 import { clearCache, readCache, writeCache } from '@/lib/cache';
+import { downloadFile, removeFile } from '@/lib/fileDownload';
 import { HttpError, SignedOut, Unreachable, makeClient, type Client } from '@/lib/http';
 import { BAD_BODY, cleanName } from '@/lib/pairing';
 
@@ -90,7 +91,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const client = useMemo(
     // onSignedOut is only called later, from a request's answer, never while rendering
     // eslint-disable-next-line react-hooks/refs
-    () => (pairing ? makeClient({ host: pairing.host, credential: pairing.credential, onSignedOut }) : null),
+    () => (pairing ? makeClient({ host: pairing.host, credential: pairing.credential, onSignedOut, downloader: downloadFile, remove: removeFile }) : null),
     [pairing, onSignedOut],
   );
 

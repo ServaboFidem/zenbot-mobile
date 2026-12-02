@@ -8,17 +8,19 @@ import { MainScreen } from '@/components/overlays';
 import { botName } from '@/components/names';
 import { Card, Dot, Enso, LinkButton, SectionLabel, T } from '@/components/ui';
 import { describe } from '@/lib/approvals';
+import { GETTING_BRIEFING } from '@/lib/speech';
 import { readCache, writeCache } from '@/lib/cache';
 import { machineOf } from '@/lib/pairing';
 import { ago, longDay } from '@/lib/time';
 import { useTheme } from '@/lib/theme';
 import { useApp, usePending } from '@/state/app';
 import { useChat } from '@/state/chat';
+import { useSpeech } from '@/state/speech';
 
 interface AgendaEvent { title: string; time: string; all_day: boolean; start: string }
 interface Agenda { date: string; birthdays: string[]; events: AgendaEvent[]; warnings: string[] }
 interface Session { id: string; bot_id: string; task: string; state: string; steps: number; room_id?: string | null }
-interface Home { agenda: Agenda | null; weather: string; sessions: Session[] }
+interface Home { agenda: Agenda | null; weather: string; sessions: Session[]; morning?: boolean }
 
 const ACTIVE = new Set(['running', 'waiting_approval', 'paused']);
 const EVERY_MS = 30_000;
@@ -28,6 +30,7 @@ export default function HomeScreen() {
   const { pairing, connection, load } = useApp();
   const pending = usePending();
   const { bots, loadBots } = useChat();
+  const speech = useSpeech();
   const [home, setHome] = useState<Home>({ agenda: null, weather: '', sessions: [] });
   const [refreshing, setRefreshing] = useState(false);
 
@@ -35,16 +38,20 @@ export default function HomeScreen() {
 
   const refresh = useCallback(async () => {
     // each part loads on its own: a calendar or weather failure leaves the rest
-    const [agenda, forecast, sessions] = await Promise.allSettled([
+    const [agenda, forecast, sessions, briefings] = await Promise.allSettled([
       load(c => c.request<Agenda>('GET', '/morning/agenda')),
       load(c => c.request<{ summary?: string; status?: string }>('GET', '/morning/forecast')),
       load(c => c.request<Session[]>('GET', '/sessions')),
+      load(c => c.request<{ briefings?: { kind: string }[] }>('GET', '/briefings')),
     ]);
     setHome(h => {
       const next: Home = {
         agenda: agenda.status === 'fulfilled' ? agenda.value : h.agenda,
         weather: forecast.status === 'fulfilled' ? forecast.value?.summary ?? '' : h.weather,
         sessions: sessions.status === 'fulfilled' && Array.isArray(sessions.value) ? sessions.value : h.sessions,
+        morning: briefings.status === 'fulfilled'
+          ? Array.isArray(briefings.value?.briefings) && briefings.value.briefings.some(b => b.kind === 'morning')
+          : h.morning,
       };
       writeCache('home', next);
       return next;
@@ -61,6 +68,8 @@ export default function HomeScreen() {
   const first = pending[0];
   const running = home.sessions.filter(s => ACTIVE.has(s.state));
   const online = connection !== 'unreachable';
+  const briefingCard = !!home.morning && speech.available && speech.voice.state === 'ready';
+  const briefingOn = speech.speaking === 'briefing' || speech.busy === 'briefing';
 
   return (
     <MainScreen>
@@ -158,6 +167,22 @@ export default function HomeScreen() {
             {home.agenda?.warnings.map(w => <T key={w} muted style={{ fontSize: 13, paddingVertical: 8, paddingHorizontal: 16 }}>{w}</T>)}
           </Card>
         </View>
+
+        {briefingCard && (
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 }}>
+            <Icon name="speaker_2" color={t.brandText} />
+            <View style={{ flex: 1 }}>
+              <T style={{ fontWeight: '600' }}>This morning's briefing</T>
+              {speech.busy === 'briefing' && <T muted style={{ fontSize: 13 }}>{GETTING_BRIEFING}</T>}
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel={briefingOn ? 'Stop the briefing' : 'Play the briefing'}
+              onPress={() => (briefingOn ? speech.stop() : speech.playBriefing())}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: t.brandFill }}>
+              <Icon name={briefingOn ? 'stop_filled' : 'play_filled'} size={16} color={t.onFill} />
+              <Text style={{ color: t.onFill, fontWeight: '600' }}>{briefingOn ? 'Stop' : 'Play'}</Text>
+            </Pressable>
+          </Card>
+        )}
 
         <Pressable accessibilityRole="button" accessibilityLabel="Ask ZenBot" onPress={() => router.push({ pathname: '/thread', params: { bot: 'personal-assistant' } })}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 12, height: 52, paddingLeft: 16, paddingRight: 8, borderRadius: 26, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border }}>
