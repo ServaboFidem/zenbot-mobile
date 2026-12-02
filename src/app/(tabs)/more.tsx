@@ -1,5 +1,5 @@
-// More: the places that don't need a tab of their own. Music, Routines, Knowledge and Settings are on the phone; Rooms
-// is listed, dimmed, until it comes. At the bottom, this phone, which opens Settings › Phone.
+// More: the places that don't need a tab of their own: Music, Routines, Rooms, Knowledge and Settings. At the bottom,
+// this phone, which opens Settings › Phone.
 import { router } from 'expo-router';
 import { Fragment } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -10,12 +10,10 @@ import type { IconName } from '@/lib/icon-paths';
 import { useTheme } from '@/lib/theme';
 import { useApp } from '@/state/app';
 
-const NOT_YET = 'Not on the phone yet. Open it on your computer.';
-
-const PLACES: { icon: IconName; title: string; note: string; href?: '/music' | '/routines' | '/knowledge' | '/settings' }[] = [
+const PLACES: { icon: IconName; title: string; note: string; href?: '/music' | '/routines' | '/rooms' | '/knowledge' | '/settings' }[] = [
   { icon: 'music_note_2', title: 'Music', note: 'This week’s picks and your Sonos speakers', href: '/music' },
   { icon: 'clock', title: 'Routines', note: 'Skills your bots run on a schedule', href: '/routines' },
-  { icon: 'people_community', title: 'Rooms', note: NOT_YET },
+  { icon: 'people_community', title: 'Rooms', note: 'Bots working together', href: '/rooms' },
   { icon: 'brain_circuit', title: 'Knowledge', note: 'What ZenBot remembers about you', href: '/knowledge' },
   { icon: 'settings', title: 'Settings', note: 'Your OpenZenBot workspace', href: '/settings' },
 ];

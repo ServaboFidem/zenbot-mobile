@@ -3,15 +3,16 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/Icon';
+import { AttachmentView } from '@/components/AttachmentView';
 import { Markdown } from '@/components/Markdown';
 import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
 import { BotTile, Enso, IconButton, T } from '@/components/ui';
-import { attachmentShape, routedNote, stepsSummary, type Attachment, type Exchange, type Live } from '@/lib/chat';
+import { routedNote, stepsSummary, type Exchange, type Live } from '@/lib/chat';
 import { MONO, useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
@@ -266,7 +267,10 @@ function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHea
               <QuestionFormCard form={form} live={last && !busy && x.outcome === 'done'} answered={answered} onSend={onAnswer} />
             )} />
           )}
-          {(x.attachments ?? []).map(a => <AttachmentView key={a.id} a={a} convId={convId} who={who} headers={imageHeaders} url={imageUrl} />)}
+          {(x.attachments ?? []).map(a => (
+            <AttachmentView key={a.id} a={a} who={who} headers={imageHeaders} url={imageUrl}
+              src={convId ? `/conversations/${encodeURIComponent(convId)}/attachments/${encodeURIComponent(a.id)}` : ''} />
+          ))}
           {x.outcome === 'stopped' || x.outcome === 'interrupted' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <T muted style={{ fontSize: 14 }}>{x.outcome === 'stopped' ? 'Stopped.' : 'Interrupted.'}</T>
@@ -288,48 +292,6 @@ function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHea
           )}
         </View>
       )}
-    </View>
-  );
-}
-
-function AttachmentView({ a, convId, who, headers, url }: {
-  a: Attachment; convId: string; who: string; headers: Record<string, string>; url: (path: string) => string;
-}) {
-  const t = useTheme();
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const shape = attachmentShape(a);
-  const name = a.name || a.title || 'file';
-  const card = (icon: 'code' | 'design_ideas' | 'document', line: string) => (
-    <View style={{ flexDirection: 'row', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 8, backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }}>
-      <View style={{ width: 40, height: 40, borderRadius: 8, backgroundColor: t.surfaceSubtle, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name={icon} color={t.ink} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <T style={{ fontWeight: '600' }}>{a.title || name}</T>
-        <T muted style={{ fontSize: 13 }}>{line}</T>
-      </View>
-    </View>
-  );
-  if (shape === 'page') return card('code', `A page ${who} made. Pages stay closed on the phone. Open it on your computer.`);
-  if (shape === 'design') return card('design_ideas', `Design by ${who}. Edit it on your computer.`);
-  if (shape === 'file' || failed || !convId) return card('document', failed ? 'This picture could not be loaded. Open it on your computer.' : 'A file. Open it on your computer.');
-  // a picture: fetched with the credential, a copy at most 960 px wide, a striped placeholder until it arrives
-  return (
-    <View style={{ width: 240, height: 160, borderRadius: 8, borderWidth: 1, borderColor: t.line, backgroundColor: t.surfaceSubtle, overflow: 'hidden' }}>
-      {!loaded && (
-        <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontFamily: MONO, fontSize: 12, color: t.muted, textAlign: 'center' }}>{`picture · loading\n${name}`}</Text>
-        </View>
-      )}
-      <Image
-        source={{ uri: url(`/conversations/${encodeURIComponent(convId)}/attachments/${encodeURIComponent(a.id)}?w=960`), headers }}
-        style={{ width: '100%', height: '100%' }}
-        resizeMode="cover"
-        accessibilityLabel={name}
-        onLoad={() => setLoaded(true)}
-        onError={() => setFailed(true)}
-      />
     </View>
   );
 }

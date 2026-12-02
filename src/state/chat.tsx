@@ -3,6 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { fetch as streamFetch } from 'expo/fetch';
+import { router } from 'expo-router';
 
 import { emptyLive, fold, type Conversation, type Live } from '@/lib/chat';
 import { HttpError, Unreachable } from '@/lib/http';
@@ -128,8 +129,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const routed = await load(c => c.request<{ outcome: string; room_id?: string; bot_id?: string; conversation_id?: string }>(
           'POST', '/orchestrate', { text: task, new_topic: !!opts.newTopic }));
         if (routed.outcome === 'room') {
-          setNotice('ZenBot handed this to a room. Rooms come to the phone in a later version: open it on your computer to follow along.');
           await open(botId);
+          // the room the message went to opens, as on the desktop; the thread keeps a line saying where it went
+          if (routed.room_id) router.push({ pathname: '/rooms/[id]', params: { id: routed.room_id } });
+          else setNotice('ZenBot handed this to a room. Find it under More › Rooms.');
           return;
         }
         if (routed.outcome === 'studio' && routed.bot_id) {

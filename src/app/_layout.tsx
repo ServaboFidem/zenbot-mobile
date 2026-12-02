@@ -57,6 +57,9 @@ function Root() {
           <Stack.Screen name="music" />
           <Stack.Screen name="routines/index" />
           <Stack.Screen name="routines/edit" />
+          <Stack.Screen name="rooms/index" />
+          <Stack.Screen name="rooms/[id]" />
+          <Stack.Screen name="rooms/edit" />
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/phone" />
           <Stack.Screen name="settings/notifications" />
