@@ -1,5 +1,5 @@
 import {
-  SPOKEN_MAX, approvalLine, approvalsLine, briefingDate, briefingDue, enqueue, finished, isCurrent, plainForSpeech,
+  CANT_SPEAK, GETTING_BRIEFING, SPOKEN_MAX, approvalLine, approvalsLine, briefingDate, briefingDue, enqueue, finished, isCurrent, plainForSpeech,
   shouldReadReply, type Queue, type Today, type Utterance,
 } from './speech';
 
@@ -123,5 +123,12 @@ describe('shouldReadReply', () => {
     expect(shouldReadReply({ ...yes, viewingBot: 'c' })).toBe(false);
     expect(shouldReadReply({ ...yes, viewingBot: null })).toBe(false);
     expect(shouldReadReply({ ...yes, startedHere: false })).toBe(false);
+  });
+});
+
+describe('the fixed sentences', () => {
+  it('are the spec's', () => {
+    expect(CANT_SPEAK).toBe("This phone can't make speech.");
+    expect(GETTING_BRIEFING).toBe("Getting this morning's briefing…");
   });
 });

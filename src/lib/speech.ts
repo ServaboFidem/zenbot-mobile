@@ -3,7 +3,7 @@
 import { parseMarkdown, type Block, type Inline } from './markdown';
 
 export const CANT_SPEAK = "This phone can't make speech.";
-export const GETTING_BRIEFING = "Getting this morning's briefing2026";
+export const GETTING_BRIEFING = "Getting this morning's briefing…";
 export const SPOKEN_MAX = 4000;
 
 export type Source = 'reply' | 'briefing' | 'approval' | 'sample';
