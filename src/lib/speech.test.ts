@@ -89,7 +89,7 @@ describe('isCurrent', () => {
 describe('briefingDue', () => {
   const today: Today = { slot: '2026-12-02T06:45:00-05:00', until: '2026-12-02T12:00:00-05:00', sonos_played: false };
   const at = (iso: string) => Date.parse(iso);
-  const base = { onOpen: true, enabled: true, today, nowMs: at('2026-12-02T07:00:00-05:00'), playedOn: null, quiet: false };
+  const base = { onOpen: true, enabled: true, state: 'idle', today, nowMs: at('2026-12-02T07:00:00-05:00'), playedOn: null, quiet: false };
 
   it('is due after the slot and before noon', () => {
     expect(briefingDue(base)).toBe(true);
@@ -106,6 +106,11 @@ describe('briefingDue', () => {
     expect(briefingDue({ ...base, quiet: true })).toBe(false);
     expect(briefingDue({ ...base, onOpen: false })).toBe(false);
     expect(briefingDue({ ...base, enabled: false })).toBe(false);
+  });
+  it('is not due while the computer is still making or playing it on Sonos', () => {
+    expect(briefingDue({ ...base, state: 'building' })).toBe(false);
+    expect(briefingDue({ ...base, state: 'playing' })).toBe(false);
+    expect(briefingDue({ ...base, state: 'idle' })).toBe(true);
   });
   it("follows the computer's clock, not the phone's", () => {
     // 12:00 UTC is 07:00 at the computer (UTC-5); a phone in UTC would think it is noon

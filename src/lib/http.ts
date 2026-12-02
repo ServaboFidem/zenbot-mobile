@@ -43,6 +43,13 @@ export class DownloadFailed extends Error {
 export type Downloader = (url: string, dest: string,
   opts: { headers: Record<string, string>; onProgress: (bytes: number) => void; signal: AbortSignal }) => Promise<void>;
 
+/** The HTTP status in expo-file-system's failed download ("response has status: 409"), or none for a failed
+ *  connection, whose message may hold an address (a tailnet one starts with 100). */
+export function downloadStatus(message: string): number | undefined {
+  const m = /response has status: ([1-5]\d\d)\b/.exec(message);
+  return m ? Number(m[1]) : undefined;
+}
+
 const noDownloader: Downloader = () => Promise.reject(new DownloadFailed());
 
 /** True only for the middleware's own answer: a body of one key, `detail`, with exactly that sentence. */

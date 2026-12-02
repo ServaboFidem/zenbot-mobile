@@ -40,7 +40,7 @@ export interface SpeakerDeps {
   now(): number;
 }
 
-interface BriefingItem { kind: string; enabled: boolean; today?: Today }
+interface BriefingItem { kind: string; enabled: boolean; state?: string; today?: Today }
 
 const IDLE: Queue = { now: null, waiting: [] };
 
@@ -268,7 +268,7 @@ export class Speaker {
       if (!item?.today) return;
       const playedOn = await this.deps.playedOn(client.host);
       const due = briefingDue({
-        onOpen: this.prefs.briefingOnOpen, enabled: item.enabled, today: item.today, nowMs: this.deps.now(),
+        onOpen: this.prefs.briefingOnOpen, enabled: item.enabled, state: item.state, today: item.today, nowMs: this.deps.now(),
         playedOn, quiet: this.deps.phonon.quiet(),
       });
       if (!due || !this.canSpeak()) return;

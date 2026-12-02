@@ -2,7 +2,7 @@
 // takes its file operations from `fileOps`. Kept apart from http.ts and voice.ts, which take them as arguments.
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { DownloadFailed, type Downloader } from './http';
+import { DownloadFailed, downloadStatus, type Downloader } from './http';
 
 export const downloadFile: Downloader = async (url, dest, { headers, onProgress, signal }) => {
   try {
@@ -10,9 +10,8 @@ export const downloadFile: Downloader = async (url, dest, { headers, onProgress,
       headers, signal, idempotent: true, onProgress: p => onProgress(p.bytesWritten),
     });
   } catch (e) {
-    // a non-2xx answer rejects with a message that holds the status; anything else is a failed connection
-    const m = /\b([1-5]\d\d)\b/.exec(e instanceof Error ? e.message : String(e));
-    throw new DownloadFailed(m ? Number(m[1]) : undefined);
+    // a non-2xx answer rejects with "response has status: <code>"; anything else is a failed connection
+    throw new DownloadFailed(downloadStatus(e instanceof Error ? e.message : String(e)));
   }
 };
 

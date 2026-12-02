@@ -19,6 +19,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 private const val EVENT = "onSpeech"
 private const val RATE = 24_000
@@ -52,7 +53,7 @@ class PhononModule : Module() {
     Function("available") { Cpu.current() }
 
     AsyncFunction("load") { dir: String, promise: Promise ->
-      engine.execute {
+      onEngine({ promise.reject("ERR_PHONON_LOAD", "Closed", null) }) {
         try {
           doLoad(pathOf(dir))
           promise.resolve(null)
@@ -64,7 +65,7 @@ class PhononModule : Module() {
 
     AsyncFunction("unload") { promise: Promise ->
       stopNow()
-      engine.execute {
+      onEngine({ promise.resolve(null) }) {
         doUnload()
         promise.resolve(null)
       }
@@ -72,7 +73,7 @@ class PhononModule : Module() {
 
     AsyncFunction("speak") { id: String, text: String, promise: Promise ->
       val gen = stopNow()
-      engine.execute { doSpeak(id, text, gen) }
+      onEngine({ emit(id, "error", "Closed") }) { doSpeak(id, text, gen) }
       promise.resolve(null)
     }
 
@@ -81,20 +82,35 @@ class PhononModule : Module() {
     Function("quiet") { quiet() }
 
     AsyncFunction("sha256") { path: String, promise: Promise ->
-      hashing.execute {
-        try {
-          promise.resolve(sha256(File(pathOf(path))))
-        } catch (t: Throwable) {
-          promise.reject("ERR_PHONON_HASH", t.javaClass.simpleName, null)
+      val ran = try {
+        hashing.execute {
+          try {
+            promise.resolve(sha256(File(pathOf(path))))
+          } catch (t: Throwable) {
+            promise.reject("ERR_PHONON_HASH", t.javaClass.simpleName, null)
+          }
         }
+        true
+      } catch (_: RejectedExecutionException) {
+        false
       }
+      if (!ran) promise.reject("ERR_PHONON_HASH", "Closed", null)
     }
 
     OnDestroy {
       stopNow()
-      engine.execute { doUnload() }
+      onEngine({}) { doUnload() }
       engine.shutdown()
       hashing.shutdown()
+    }
+  }
+
+  /** Runs on the engine thread, or calls `closed` when the module is gone and the thread with it. */
+  private fun onEngine(closed: () -> Unit, block: () -> Unit) {
+    try {
+      engine.execute(block)
+    } catch (_: RejectedExecutionException) {
+      closed()
     }
   }
 
@@ -141,7 +157,17 @@ class PhononModule : Module() {
     return generation
   }
 
+  /** Every failure, the setup's included (no context, no audio track), ends as an `error` event: an exception that
+   *  left the engine thread would end the app, and the JS side would wait on this utterance for ever. */
   private fun doSpeak(id: String, text: String, gen: Long) {
+    try {
+      speakNow(id, text, gen)
+    } catch (e: Throwable) {
+      emit(id, "error", e.javaClass.simpleName)
+    }
+  }
+
+  private fun speakNow(id: String, text: String, gen: Long) {
     if (gen != generation) return emit(id, "stopped")
     val t = tts ?: return emit(id, "error", "NotLoaded")
     val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -154,15 +180,15 @@ class PhononModule : Module() {
       .setSampleRate(RATE)
       .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
       .build()
+    val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+      .setAudioAttributes(attrs)
+      .build()
     val min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-    val out = AudioTrack.Builder()
+    val out = AudioTrack.Builder() // the last thing that can throw before the try that releases it
       .setAudioAttributes(attrs)
       .setAudioFormat(format)
       .setBufferSizeInBytes(maxOf(min * 4, RATE * 4 / 2))
       .setTransferMode(AudioTrack.MODE_STREAM)
-      .build()
-    val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-      .setAudioAttributes(attrs)
       .build()
     var written = 0L
     try {
@@ -197,7 +223,10 @@ class PhononModule : Module() {
         out.release()
       } catch (_: Throwable) {
       }
-      am.abandonAudioFocusRequest(focus)
+      try {
+        am.abandonAudioFocusRequest(focus)
+      } catch (_: Throwable) {
+      }
     }
   }
 

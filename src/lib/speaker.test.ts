@@ -40,7 +40,7 @@ function client(over: { briefings?: unknown; text?: () => Promise<unknown> } = {
     host: 'a.b.ts.net',
     request: jest.fn(async (method: string, path: string) => {
       calls.push(`${method} ${path}`);
-      if (path === '/briefings') return over.briefings ?? { briefings: [{ kind: 'morning', enabled: true, today: TODAY }] };
+      if (path === '/briefings') return over.briefings ?? { briefings: [{ kind: 'morning', enabled: true, state: 'idle', today: TODAY }] };
       if (path === '/briefings/morning/text') return over.text ? over.text() : { text: 'Good morning Sam.', built_at: '' };
       return {};
     }),
@@ -145,10 +145,11 @@ describe('Speaker', () => {
     expect(calls.filter(x => x.endsWith('/text'))).toHaveLength(1);
   });
 
-  it('the briefing does not play on open when quiet, when Sonos played it, or with briefingOnOpen off', async () => {
+  it('the briefing does not play on open when quiet, when Sonos played it, while Sonos is making or playing it, or with briefingOnOpen off', async () => {
     for (const setup of [
       (m: ReturnType<typeof make>) => { m.phonon.isQuiet = true; },
       (m: ReturnType<typeof make>) => { m.s.setClient(client({ briefings: { briefings: [{ kind: 'morning', enabled: true, today: { ...TODAY, sonos_played: true } }] } }).c); },
+      (m: ReturnType<typeof make>) => { m.s.setClient(client({ briefings: { briefings: [{ kind: 'morning', enabled: true, state: 'playing', today: TODAY }] } }).c); },
       (m: ReturnType<typeof make>) => { m.s.setPrefs({ ...DEFAULT_PREFS, briefingOnOpen: false }); },
     ]) {
       const m = make();

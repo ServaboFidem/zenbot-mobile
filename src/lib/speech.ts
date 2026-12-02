@@ -120,12 +120,14 @@ export function briefingDate(today: Today): string {
 }
 
 /** Whether to play the morning briefing on opening the app: on, the computer's slot passed and noon not yet, Sonos
- *  did not play it, it has not played on this phone today, and the phone is not on silent or Do Not Disturb. */
+ *  did not play it and is not making or playing it now (`state` idle), it has not played on this phone today, and the
+ *  phone is not on silent or Do Not Disturb. */
 export function briefingDue(a: {
-  onOpen: boolean; enabled: boolean; today: Today | undefined; nowMs: number; playedOn: string | null; quiet: boolean;
+  onOpen: boolean; enabled: boolean; state: string | undefined; today: Today | undefined; nowMs: number;
+  playedOn: string | null; quiet: boolean;
 }): boolean {
   const t = a.today;
-  if (!a.onOpen || !a.enabled || !t || !t.slot || t.sonos_played || a.quiet) return false;
+  if (!a.onOpen || !a.enabled || a.state !== 'idle' || !t || !t.slot || t.sonos_played || a.quiet) return false;
   const slot = Date.parse(t.slot);
   const until = Date.parse(t.until);
   if (Number.isNaN(slot) || Number.isNaN(until)) return false;

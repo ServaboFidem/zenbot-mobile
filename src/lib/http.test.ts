@@ -1,4 +1,4 @@
-import { DownloadFailed, HttpError, SignedOut, Unreachable, isSignInRequired, makeClient } from './http';
+import { DownloadFailed, HttpError, SignedOut, Unreachable, downloadStatus, isSignInRequired, makeClient } from './http';
 
 const answer = (status: number, body: string) => Promise.resolve(new Response(body, { status }));
 
@@ -135,5 +135,17 @@ describe('download', () => {
     ctrl.abort();
     expect(await p).toBeInstanceOf(Unreachable);
     expect(removed).toEqual(['file:///d/x.part']);
+  });
+});
+
+describe('downloadStatus', () => {
+  it("reads the status only from expo-file-system's own words", () => {
+    expect(downloadStatus('Unable to download a file: response has status: 409')).toBe(409);
+    expect(downloadStatus('response has status: 401')).toBe(401);
+  });
+  it('is no status for a failed connection, even one naming a tailnet address', () => {
+    expect(downloadStatus('Failed to connect to zen.tail1234.ts.net/100.99.159.80:8443')).toBeUndefined();
+    expect(downloadStatus('timeout after 200 ms')).toBeUndefined();
+    expect(downloadStatus('')).toBeUndefined();
   });
 });
