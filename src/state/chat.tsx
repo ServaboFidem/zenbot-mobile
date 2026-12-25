@@ -12,7 +12,7 @@ import { chattable, type Conversation } from '@/lib/chat';
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
 import {
-  apply, begin, finish, fromSession, oneAtATime, ownerOf, runningFor as newestFor, settle, started, toFollow, waitsAnew,
+  afterRead, apply, begin, finish, fromSession, oneAtATime, ownerOf, runningFor as newestFor, settle, started, streamEnd, toFollow, waitsAnew,
   type RunMap, type Running, type SessionBrief,
 } from '@/lib/sessions';
 import { followSession, type LedgerEvent } from '@/lib/sse';
@@ -169,27 +169,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const end = (reason: unknown) => {
       stream.stop();
       streams.current.delete(sessionId);
-      const lost = reason === 'unreachable';
-      if (lost) {
-        // out of reach is not over: it leaves the map now, so a sync during the read below follows it again
-        updateRunning(m => finish(m, sessionId));
+      const how = streamEnd(reason);
+      const then = () => afterRead(how, { following: streams.current.has(sessionId), ended: ended.current.has(sessionId) });
+      if (how.ended) ended.current.add(sessionId);
+      if (how.finishNow) updateRunning(m => finish(m, sessionId)); // so a sync during the read below follows it again
+      if (how.lost) {
         lostTouch.current = sessionId;
         setError(LOST_TOUCH);
-      } else {
-        ended.current.add(sessionId);
       }
       // read the conversation again, which now holds the reply
       open(botId)
         .then(record => {
-          // followed again since: that stream tells the listeners when it ends
-          if (lost && (streams.current.has(sessionId) || ended.current.has(sessionId))) return;
+          if (!then().tell) return;
           const x = record?.exchanges.find(ex => ex.session_id === sessionId);
           if (x) for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, sentHere.current.has(sessionId));
         })
         .catch(() => {})
         .finally(() => {
-          // the entry stays until the reply is read, so the thread never shows neither; a newer stream's is not ours
-          if (!lost && !streams.current.has(sessionId)) updateRunning(m => finish(m, sessionId));
+          // the entry stays until the reply is read, so the thread never shows neither
+          if (then().finish) updateRunning(m => finish(m, sessionId));
         });
     };
 

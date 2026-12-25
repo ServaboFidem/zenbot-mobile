@@ -1,5 +1,4 @@
-import { actionFailure, attachmentShape, canRetry, chattable, emptyLive, emptyReplyNote, fold, followsEnd, OVERRUN_NOTICE, outcomeLabel, routedNote, shownText, STOP_NOTE_HEADING, stepsSummary, stopNote } from './chat';
-import { HttpError, Unreachable } from './http';
+import { attachmentShape, canRetry, chattable, emptyLive, emptyReplyNote, fold, followsEnd, OVERRUN_NOTICE, outcomeLabel, routedNote, shownText, STOP_NOTE_HEADING, stepsSummary, stopNote } from './chat';
 
 describe('fold', () => {
   it('builds steps and the newest text from events', () => {
@@ -143,24 +142,5 @@ describe('following the end of the thread', () => {
   });
   it('goes on when the content shrinks under a reader at the end', () => {
     expect(followsEnd(true, 1400, { y: 900, height: 600, content: 1500 })).toBe(true);
-  });
-});
-
-describe('an action the computer did not take', () => {
-  const says = (action: 'resume' | 'wrapUp' | 'retry' | 'stop', e: unknown) => actionFailure(e, action, 'Not paused.');
-  it("shows the computer's sentence", () => {
-    expect(says('stop', new HttpError(409, 'session is done'))).toBe('session is done');
-    expect(says('wrapUp', new HttpError(409, 'This task is not halted.'))).toBe('This task is not halted.');
-    expect(says('resume', new HttpError(404, 'no such session'))).toBe('no such session');
-  });
-  it('says the task is no longer paused for a 409 from resume or retry', () => {
-    const e = new HttpError(409, 'session is running, not paused');
-    expect([says('resume', e), says('retry', e)]).toEqual(['Not paused.', 'Not paused.']);
-  });
-  it('says something for a refusal with no sentence', () => {
-    expect(says('retry', new HttpError(500, ''))).toBe('HTTP 500');
-  });
-  it('says when the computer cannot be reached', () => {
-    expect(says('retry', new Unreachable())).toBe("Can't reach ZenBot.");
   });
 });

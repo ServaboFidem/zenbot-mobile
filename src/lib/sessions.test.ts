@@ -1,6 +1,8 @@
 import { emptyLive } from './chat';
+import { HttpError, Unreachable } from './http';
 import {
-  apply, begin, finish, fromSession, oneAtATime, ownerOf, pauseActions, runningFor, settle, started, strip, toFollow, waitsAnew, type SessionBrief,
+  actionFailure, afterRead, apply, begin, finish, fromSession, NOT_PAUSED, oneAtATime, ownerOf, pauseActions, refusalLine, runningFor, settle,
+  started, statusOf, streamEnd, strip, toFollow, waitsAnew, type PauseAction, type SessionBrief,
 } from './sessions';
 
 const s = (over: Partial<SessionBrief>): SessionBrief => ({ id: 's1', bot_id: 'researcher', task: 'Find it', state: 'running', steps: 0, conversation_id: 'c1', ...over });
@@ -103,6 +105,27 @@ describe('asking for the approvals again', () => {
   });
 });
 
+describe("a stream's end", () => {
+  const nothing = { following: false, ended: false };
+  it('leaves the map at once when the computer is out of reach, and is not over', () => {
+    expect(streamEnd('unreachable')).toEqual({ lost: true, finishNow: true, ended: false });
+  });
+  it('is over for any other reason, and stays until its reply is read', () => {
+    for (const reason of [undefined, 'refused', 'signed_out']) expect(streamEnd(reason)).toEqual({ lost: false, finishNow: false, ended: true });
+  });
+  it('tells the listeners and leaves the map once a finished one is read', () => {
+    expect(afterRead(streamEnd(undefined), { following: false, ended: true })).toEqual({ tell: true, finish: true });
+  });
+  it('tells the listeners of a lost one, unless it was followed again since', () => {
+    expect(afterRead(streamEnd('unreachable'), nothing)).toEqual({ tell: true, finish: false });
+    expect(afterRead(streamEnd('unreachable'), { following: true, ended: false })).toEqual({ tell: false, finish: false });
+    expect(afterRead(streamEnd('unreachable'), { following: false, ended: true })).toEqual({ tell: false, finish: false });
+  });
+  it("leaves a newer stream's entry alone", () => {
+    expect(afterRead(streamEnd(undefined), { following: true, ended: true })).toEqual({ tell: true, finish: false });
+  });
+});
+
 describe('reading one at a time', () => {
   it('runs one more read, shared, for every call made while one is in flight', async () => {
     const answers: ((v: string) => void)[] = [];
@@ -151,6 +174,30 @@ describe('a pause offers', () => {
   });
 });
 
+describe('the status word', () => {
+  const live = (kinds: { kind: string; data?: Record<string, unknown> }[]) => apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', kinds).s1.live;
+  const pause = { kind: 'pause', data: { reason: 'x' } };
+  const approval = { kind: 'approval_request', data: { approval_id: 'a1', title: 't' } };
+  it('puts an approval first, then a pause, as the strip does', () => {
+    expect(statusOf(live([]))).toBe('Replying…');
+    expect(statusOf(live([pause]))).toBe('Paused');
+    expect(statusOf(live([approval]))).toBe('Waiting on your approval');
+    expect(statusOf(live([pause, approval]))).toBe('Waiting on your approval');
+  });
+});
+
+describe("a refusal's line", () => {
+  const refusal = { botId: 'researcher', newest: 's2', line: 'session is done' };
+  it('shows in its own chat while no newer session runs there', () => {
+    expect(refusalLine(refusal, 'researcher', 's2')).toBe('session is done');
+    expect(refusalLine(refusal, 'researcher', null)).toBe('session is done');
+  });
+  it('is hidden in another chat, and once a newer session runs', () => {
+    expect(refusalLine(refusal, 'writer', null)).toBe('');
+    expect(refusalLine(refusal, 'researcher', 's3')).toBe('');
+  });
+});
+
 describe('the working strip', () => {
   const one = begin({}, started('s1', 'researcher', 'a', 1));
   it('is absent with nothing running', () => { expect(strip({}, name)).toBeNull(); });
@@ -171,5 +218,24 @@ describe('the working strip', () => {
   });
   it('says Paused when every session is paused', () => {
     expect(strip(apply(one, 's1', [{ kind: 'pause', data: { reason: 'x' } }]), name)).toEqual({ line: 'Paused', botId: 'researcher' });
+  });
+});
+
+describe('an action the computer did not take', () => {
+  const says = (action: PauseAction, e: unknown) => actionFailure(e, action);
+  it("shows the computer's sentence", () => {
+    expect(says('stop', new HttpError(409, 'session is done'))).toBe('session is done');
+    expect(says('wrapUp', new HttpError(409, 'This task is not halted.'))).toBe('This task is not halted.');
+    expect(says('resume', new HttpError(404, 'no such session'))).toBe('no such session');
+  });
+  it('says the task is no longer paused for a 409 from resume or retry', () => {
+    const e = new HttpError(409, 'session is running, not paused');
+    expect([says('resume', e), says('retry', e)]).toEqual([NOT_PAUSED, NOT_PAUSED]);
+  });
+  it('says something for a refusal with no sentence', () => {
+    expect(says('retry', new HttpError(500, ''))).toBe('HTTP 500');
+  });
+  it('says when the computer cannot be reached', () => {
+    expect(says('retry', new Unreachable())).toBe("Can't reach ZenBot.");
   });
 });

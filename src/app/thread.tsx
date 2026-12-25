@@ -14,10 +14,10 @@ import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
 import { BotTile, Button, Enso, IconButton, T } from '@/components/ui';
 import {
-  actionFailure, canRetry, emptyReplyNote, followsEnd, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING,
+  canRetry, emptyReplyNote, followsEnd, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING,
   stepsSummary, stopNote, type Exchange, type Live,
 } from '@/lib/chat';
-import { NOT_PAUSED, pauseActions, STILL_DOWN, type PauseAction } from '@/lib/sessions';
+import { actionFailure, pauseActions, refusalLine, statusOf, STILL_DOWN, type PauseAction, type Refusal } from '@/lib/sessions';
 import { MONO, useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
@@ -25,7 +25,7 @@ import { ASSISTANT_ID, useChat } from '@/state/chat';
 import { useSpeech } from '@/state/speech';
 
 const SYNC_MS = 10_000;
-const NO_REFUSAL = { botId: '', sessionId: '', line: '' };
+const NO_REFUSAL: Refusal = { botId: '', newest: '', line: '' };
 
 /** What came of a button on a paused task, and the line its card shows for it. */
 interface Acted { ok: boolean; line: string }
@@ -37,7 +37,7 @@ export default function Thread() {
   const botId = param || ASSISTANT_ID;
   const zen = botId === ASSISTANT_ID;
   const {
-    bots, conversations, runningFor, sending, error, notice, open, send, syncSessions, stop, resume, retry, wrapUp, clearError, loadBots,
+    bots, conversations, running, runningFor, sending, error, notice, open, send, syncSessions, stop, resume, retry, wrapUp, clearError, loadBots,
   } = useChat();
   const { client, approvals, connection, showToast } = useApp();
   const speech = useSpeech();
@@ -56,7 +56,11 @@ export default function Thread() {
   const live = runningFor(botId);
   const exchanges = (conv?.exchanges ?? []).filter(x => x.outcome !== 'edit');
 
-  const shownLength = live ? shownText(live.live).length : 0;
+  // every reply being made in this chat: an older one can still be going above the newest
+  const lives = Object.values(running).filter(r => r.botId === botId).map(r => r.live);
+  const shownLength = lives.reduce((n, l) => n + shownText(l).length, 0);
+  const stepCount = lives.reduce((n, l) => n + l.steps.length, 0);
+  const pausedCount = lives.filter(l => l.paused).length;
 
   useFocusEffect(useCallback(() => {
     clearError();
@@ -77,12 +81,11 @@ export default function Thread() {
     return () => { setViewingBot(null); setRefusal(NO_REFUSAL); };
   }, [botId, setViewingBot]));
 
-  // hidden while a newer session of this bot runs: it was not about that one
-  const refused = refusal.botId === botId && (!live || live.sessionId === refusal.sessionId) ? refusal.line : '';
+  const refused = refusalLine(refusal, botId, live?.sessionId ?? null);
 
   const toEnd = () => setTimeout(() => { if (end.current.follow) scroll.current?.scrollToEnd({ animated: true }); }, 50);
   useEffect(() => { end.current.follow = true; }, [botId]);
-  useEffect(() => { toEnd(); }, [exchanges.length, shownLength, live?.live.steps.length, live?.live.paused, refused]);
+  useEffect(() => { toEnd(); }, [exchanges.length, shownLength, stepCount, pausedCount, live?.live.paused, refused]);
 
   const submit = async (text: string, opts: { answersTo?: string } = {}) => {
     stopSpeech(); // a new message: the last reply's reading is over
@@ -109,7 +112,7 @@ export default function Thread() {
       await { resume, wrapUp, stop }[key](sessionId);
       return { ok: true, line: '' };
     } catch (e) {
-      setRefusal({ botId, sessionId, line: actionFailure(e, key, NOT_PAUSED) });
+      setRefusal({ botId, newest: live?.sessionId ?? sessionId, line: actionFailure(e, key) });
       return { ok: false, line: '' };
     }
   };
@@ -118,7 +121,7 @@ export default function Thread() {
   const answers = new Map<string, string>();
   for (const x of exchanges) if (x.answers_to) answers.set(x.answers_to, answeredLine(x.user));
   const busy = !!live || !!sending;
-  const subtitle = live ? (live.live.paused ? 'Paused' : live.live.approvalId ? 'Waiting on your approval' : 'Replying…') : zen ? 'Main assistant' : bot?.role ?? '';
+  const subtitle = live ? statusOf(live.live) : zen ? 'Main assistant' : bot?.role ?? '';
 
   return (
     <MainScreen>
@@ -156,7 +159,7 @@ export default function Thread() {
           )}
           {exchanges.map((x, i) => (
             <ExchangeView key={`${x.session_id || 'x'}-${i}`} x={x} convId={conv?.id ?? ''} botName={name}
-              live={live && live.sessionId === x.session_id ? live.live : null}
+              live={running[x.session_id]?.live ?? null}
               last={i === exchanges.length - 1} busy={busy} answered={x.session_id ? answers.get(x.session_id) ?? null : null}
               imageHeaders={client?.headers() ?? {}} imageUrl={path => client?.url(path) ?? ''}
               approvalWhat={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }}
@@ -168,8 +171,7 @@ export default function Thread() {
           {live && !exchanges.some(x => x.session_id === live.sessionId) && (
             <Fragment key={live.sessionId}>
               <UserBubble x={{ user: live.text }} />
-              <LiveView live={live.live} botName={name} onAction={key => act(live.sessionId, key)}
-                onApproval={id => router.push({ pathname: '/approval/[id]', params: { id } })} what={() => 'is waiting on your approval.'} />
+              <LiveView live={live.live} botName={name} onAction={key => act(live.sessionId, key)} what={() => 'is waiting on your approval.'} />
             </Fragment>
           )}
           {sending === botId && !live && (
@@ -314,7 +316,7 @@ function PausedCard({ live, reason, onAction }: { live: Live; reason: string; on
 
 /** One session's: mount it with a `key` for each, since the paused card holds that session's last answer. */
 function LiveView({ live, botName, onAction, what }: {
-  live: Live; botName: string; onApproval: (id: string) => void; what: (id: string) => string;
+  live: Live; botName: string; what: (id: string) => string;
   onAction: (key: PauseAction) => Promise<Acted>;
 }) {
   const t = useTheme();
@@ -370,7 +372,7 @@ function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHea
     <View style={{ gap: 14 }}>
       <UserBubble x={x} />
       {live ? (
-        <LiveView live={live} botName={who} onAction={onAction} onApproval={() => {}} what={approvalWhat} />
+        <LiveView live={live} botName={who} onAction={onAction} what={approvalWhat} />
       ) : x.outcome === 'pending' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <SpinnerRing color={t.brandText} />

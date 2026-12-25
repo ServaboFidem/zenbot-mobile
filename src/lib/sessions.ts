@@ -2,6 +2,7 @@
 // Pure, so it tests without a phone. A function that changes nothing returns the map it was given.
 
 import { emptyLive, fold, type Live } from './chat';
+import { HttpError } from './http';
 import type { LedgerEvent } from './sse';
 
 /** A session as GET /sessions lists it. */
@@ -114,6 +115,31 @@ export function finish(map: RunMap, sessionId: string): RunMap {
   return next;
 }
 
+/** What a stream's stopping means for its session. */
+export interface StreamEnd {
+  /** The computer went out of reach. That is not over: a later read of the list may follow the session again. */
+  lost: boolean;
+  /** Whether it leaves the map at once, not after its conversation is read. */
+  finishNow: boolean;
+  /** Whether it is over, so a list read before now must not bring it back. */
+  ended: boolean;
+}
+
+/** `reason` is an `error` event's; an `end` event has none. */
+export function streamEnd(reason: unknown): StreamEnd {
+  const lost = reason === 'unreachable';
+  return { lost, finishNow: lost, ended: !lost };
+}
+
+/** Once the conversation is read after a stream's end: whether to tell the reply listeners, and whether the session
+ *  leaves the map. `now` is how the session stands by then: followed by a newer stream, or ended. */
+export function afterRead(end: StreamEnd, now: { following: boolean; ended: boolean }): { tell: boolean; finish: boolean } {
+  return {
+    tell: !end.lost || (!now.following && !now.ended), // a lost one followed again: that stream tells when it ends
+    finish: !end.finishNow && !now.following, // a newer stream's entry is not this one's to remove
+  };
+}
+
 const newestFirst = (map: RunMap) => Object.values(map).sort((a, b) => b.startedAt - a.startedAt);
 
 export function runningFor(map: RunMap, botId: string): Running | null {
@@ -127,14 +153,36 @@ export function pauseActions(live: Live): { key: PauseAction; label: string; pri
     : [{ key: 'retry', label: 'Try again', primary: true }, { key: 'stop', label: 'Stop', primary: false }];
 }
 
+/** Why the computer did not do what a button asked: its own sentence, except that a 409 from resume or retry is not
+ *  worded for the owner. */
+export function actionFailure(e: unknown, action: PauseAction): string {
+  if (!(e instanceof HttpError)) return "Can't reach ZenBot.";
+  if (e.status === 409 && (action === 'resume' || action === 'retry')) return NOT_PAUSED;
+  return e.detail || e.message;
+}
+
+/** Why an action on a session was refused, and the newest session of its chat when the button was pressed. */
+export interface Refusal { botId: string; newest: string; line: string }
+
+/** The refusal's line for a chat whose newest session is `newest`; empty in another chat, and once a newer session runs:
+ *  it was not about that one. */
+export const refusalLine = (r: Refusal, botId: string, newest: string | null) =>
+  (r.botId === botId && (!newest || newest === r.newest) ? r.line : '');
+
+const WAITING = 'Waiting on your approval';
+const PAUSED = 'Paused';
+
+/** What a session is doing, in words. An approval comes before a pause, as in `strip`. */
+export const statusOf = (live: Live) => (live.approvalId ? WAITING : live.paused ? PAUSED : 'Replying…');
+
 /** The one line over the tabs while anything runs, and the chat a tap on it opens. */
 export function strip(map: RunMap, nameOf: (botId: string) => string): { line: string; botId: string } | null {
   const all = newestFirst(map);
   if (!all.length) return null;
   const waiting = all.find(r => r.live.approvalId);
   const { botId } = waiting ?? all.find(r => r.live.paused) ?? all[0];
-  if (waiting) return { line: 'Waiting on your approval', botId };
-  if (all.every(r => r.live.paused)) return { line: 'Paused', botId };
+  if (waiting) return { line: WAITING, botId };
+  if (all.every(r => r.live.paused)) return { line: PAUSED, botId };
   const bots = new Set(all.map(r => r.botId)).size;
   return { line: bots === 1 ? `${nameOf(botId)} is replying` : `${bots} bots are working`, botId };
 }

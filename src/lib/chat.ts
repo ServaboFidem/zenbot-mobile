@@ -1,8 +1,6 @@
 // The thread: a conversation record from the harness (GET /conversations/{id}) plus, for the reply being made, the
 // session's live events (GET /sessions/{id}/events). Pure, so it tests without a phone.
 
-import { HttpError } from './http';
-import type { PauseAction } from './sessions';
 import type { LedgerEvent } from './sse';
 
 export interface Attachment {
@@ -224,12 +222,4 @@ const NEAR_END = 80;
 export function followsEnd(was: boolean, lastY: number, at: { y: number; height: number; content: number }): boolean {
   if (at.y + at.height >= at.content - NEAR_END) return true;
   return was && at.y >= lastY;
-}
-
-/** Why the computer did not do what a button asked: its own sentence, except that a 409 from resume or retry is not
- *  worded for the owner and reads as `notPaused` (passed in, since sessions.ts, which has it, imports this module). */
-export function actionFailure(e: unknown, action: PauseAction, notPaused: string): string {
-  if (!(e instanceof HttpError)) return "Can't reach ZenBot.";
-  if (e.status === 409 && (action === 'resume' || action === 'retry')) return notPaused;
-  return e.detail || e.message;
 }
