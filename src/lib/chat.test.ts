@@ -73,6 +73,11 @@ describe('pauses', () => {
     live = fold(live, { id: '2', kind: 'resume', data: { reason: 'user' } });
     expect(live.paused).toBeNull();
   });
+  it('keeps what the list said of a pause when its event arrives after', () => {
+    const halted = { ...emptyLive(), paused: { reason: 'Going in circles.', halted: true } };
+    expect(fold(halted, { id: '1', kind: 'pause', data: { reason: 'Going in circles.' } }).paused).toEqual({ reason: 'Going in circles.', halted: true });
+    expect(fold(halted, { id: '2', kind: 'pause', data: { reason: 'ProviderError: down' } }).paused).toEqual({ reason: 'ProviderError: down', halted: false });
+  });
 });
 
 describe('steps run side by side', () => {

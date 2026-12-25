@@ -99,8 +99,11 @@ export function fold(live: Live, e: LedgerEvent): Live {
       const whole = typeof d.content === 'string' && d.content.trim() ? d.content : live.text;
       return { ...live, stream: '', text: whole };
     }
-    case 'pause':
-      return { ...live, stream: '', paused: { reason: String(d.reason ?? ''), halted: false } };
+    case 'pause': {
+      // the event does not say whether the supervisor halted it: keep what the list said of this same pause
+      const reason = String(d.reason ?? '');
+      return { ...live, stream: '', paused: { reason, halted: live.paused?.reason === reason && live.paused.halted } };
+    }
     case 'resume':
       return { ...live, paused: null };
     case 'reopen':

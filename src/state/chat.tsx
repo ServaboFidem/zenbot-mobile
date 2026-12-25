@@ -12,7 +12,7 @@ import { chattable, type Conversation } from '@/lib/chat';
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
 import {
-  apply, begin, claim, finish, fromSession, oneAtATime, runningFor as newestFor, settle, started, toFollow,
+  apply, begin, finish, fromSession, oneAtATime, ownerOf, runningFor as newestFor, settle, started, toFollow, waitsAnew,
   type RunMap, type Running, type SessionBrief,
 } from '@/lib/sessions';
 import { followSession, type LedgerEvent } from '@/lib/sse';
@@ -95,7 +95,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const runningNow = useRef<RunMap>({});
   const streams = useRef(new Map<string, Stream>());
   const ended = useRef(new Set<string>()); // sessions that are over: a list read before they ended must not bring them back
-  const sentHere = useRef(new Set<string>()); // sessions this phone started, however they came to be followed
+  // the one record of the sessions sent from this phone, however they came to be followed: a list can name one first
+  const sentHere = useRef(new Set<string>());
   const lostTouch = useRef<string | null>(null); // the session the LOST_TOUCH error is about
   const [oneRead] = useState(() => oneAtATime<SessionBrief[] | null>());
   const unmounted = useRef(false);
@@ -153,7 +154,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const { sessionId, botId } = r;
     // an answer that arrives after unmount must not open a stream nobody would close
     if (!client || unmounted.current || streams.current.has(sessionId) || ended.current.has(sessionId)) return;
-    const batch = makeBatcher<LedgerEvent>(events => updateRunning(m => apply(m, sessionId, events)));
+    const batch = makeBatcher<LedgerEvent>(events => {
+      updateRunning(m => apply(m, sessionId, events));
+      if (waitsAnew(runningNow.current, sessionId, events)) refreshApprovals().catch(() => {});
+    });
     const stream: Stream = { stop: () => {}, batch };
     streams.current.set(sessionId, stream); // before it opens, so two calls in a row open one
     updateRunning(m => begin(m, r));
@@ -195,9 +199,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       onEvent: e => {
         if (streams.current.get(sessionId) !== stream) return; // ended or unmounted: nothing more counts
         batch.add(e);
-        if (e.kind === 'token') return;
+        // an approval request waits for the batch too: in a replay its decision comes right behind it
+        if (e.kind === 'token' || e.kind === 'approval_request') return;
         batch.now();
-        if (e.kind === 'approval_request') refreshApprovals().catch(() => {});
         // the list says whether the supervisor halted it, and settles a pause read before this event
         if (e.kind === 'pause' || e.kind === 'resume') later.current.sync();
         if (e.kind === 'end' || (e.kind === 'error' && e.data?.reason)) end(e.data?.reason);
@@ -212,15 +216,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (!Array.isArray(list)) return null;
       updateRunning(m => settle(m, list));
       const canShow = (id: string) => known.some(b => b.id === id && chattable(b));
-      for (const s of toFollow(list, runningNow.current, canShow, ended.current)) {
-        follow(fromSession(s, Date.now()));
-        if (sentHere.current.has(s.id)) updateRunning(m => claim(m, s.id));
-      }
+      const found = toFollow(list, runningNow.current, canShow, ended.current);
+      for (const s of found) follow(fromSession(s, Date.now()));
+      // their messages are not in the conversations read before, which may not even be the current ones any more
+      for (const botId of new Set(found.map(ownerOf))) open(botId).catch(() => {});
       return list;
     } catch {
       return null; // the connection bar already says the computer cannot be reached
     }
-  }, [load, loadBots, follow, updateRunning]);
+  }, [load, loadBots, follow, open, updateRunning]);
 
   const syncSessions = useCallback(() => oneRead(readSessions), [oneRead, readSessions]);
 
@@ -236,10 +240,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const startTask = useCallback(async (botId: string, task: string, extra: Record<string, unknown> = {}) => {
     const r = await load(c => c.request<{ session_id: string }>('POST', `/bots/${encodeURIComponent(botId)}/tasks`, { task, ...extra }));
     sentHere.current.add(r.session_id);
-    updateRunning(m => claim(m, r.session_id)); // a sync may have found it first
     follow(started(r.session_id, botId, task, Date.now()));
     open(botId).catch(() => {}); // shows the user's message, pending, at once
-  }, [load, follow, open, updateRunning]);
+  }, [load, follow, open]);
 
   const send = useCallback(async (botId: string, text: string, opts: { newTopic?: boolean; answersTo?: string } = {}) => {
     const task = text.trim();

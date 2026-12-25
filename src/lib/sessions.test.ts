@@ -1,5 +1,7 @@
 import { emptyLive } from './chat';
-import { apply, begin, claim, finish, fromSession, oneAtATime, ownerOf, pauseActions, runningFor, settle, started, strip, toFollow, type SessionBrief } from './sessions';
+import {
+  apply, begin, finish, fromSession, oneAtATime, ownerOf, pauseActions, runningFor, settle, started, strip, toFollow, waitsAnew, type SessionBrief,
+} from './sessions';
 
 const s = (over: Partial<SessionBrief>): SessionBrief => ({ id: 's1', bot_id: 'researcher', task: 'Find it', state: 'running', steps: 0, conversation_id: 'c1', ...over });
 const name = (id: string) => ({ 'personal-assistant': 'ZenBot', researcher: 'Researcher', writer: 'Writer' }[id] ?? id);
@@ -26,7 +28,7 @@ describe('what to follow', () => {
   });
   it('reads a session found on the computer', () => {
     const r = fromSession(s({ state: 'paused', pause_reason: 'Going in circles.', halted: true, conversation_owner: 'personal-assistant', created_at: '2026-12-25T10:00:00Z' }), 5);
-    expect(r).toMatchObject({ sessionId: 's1', botId: 'personal-assistant', text: 'Find it', startedHere: false, startedAt: Date.parse('2026-12-25T10:00:00Z') });
+    expect(r).toMatchObject({ sessionId: 's1', botId: 'personal-assistant', text: 'Find it', startedAt: Date.parse('2026-12-25T10:00:00Z') });
     expect(r.live.paused).toEqual({ reason: 'Going in circles.', halted: true });
     expect(fromSession(s({}), 5)).toMatchObject({ startedAt: 5, live: { paused: null } });
   });
@@ -49,18 +51,19 @@ describe('the map', () => {
     expect(apply(map, 's1', [{ kind: 'token', text: 'late' }])).toBe(map);
     expect(settle(map, [s({ state: 'paused', halted: true })])).toBe(map);
   });
-  it('marks a followed session as started here, once', () => {
-    const map = begin({}, fromSession(s({}), 1));
-    const claimed = claim(map, 's1');
-    expect(claimed.s1).toEqual({ ...map.s1, startedHere: true });
-    expect(claim(claimed, 's1')).toBe(claimed);
-    expect(claim(map, 'other')).toBe(map);
-  });
   it('takes a pause from the list, its reason and halted included', () => {
     let map = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [{ kind: 'pause', data: { reason: 'x' } }]);
     map = settle(map, [s({ state: 'paused', pause_reason: 'Going in circles.', halted: true })]);
     expect(map.s1.live.paused).toEqual({ reason: 'Going in circles.', halted: true });
     expect(settle(map, [s({ state: 'paused', pause_reason: 'Going in circles.', halted: true })])).toBe(map);
+  });
+  it('drops the half-written words when the list says it is paused', () => {
+    const map = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [{ kind: 'token', text: 'half' }]);
+    expect(settle(map, [s({ state: 'paused', pause_reason: 'x' })]).s1.live.stream).toBe('');
+  });
+  it('keeps the words being written when the list clears a pause', () => {
+    const map = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [{ kind: 'pause', data: { reason: 'x' } }, { kind: 'token', text: 'on' }]);
+    expect(settle(map, [s({ state: 'running' })]).s1.live).toMatchObject({ paused: null, stream: 'on' });
   });
   it('clears a pause the list no longer shows', () => {
     const map = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [{ kind: 'pause', data: { reason: 'x' } }]);
@@ -78,6 +81,25 @@ describe('the map', () => {
     const map = begin(begin({}, started('s1', 'researcher', 'a', 1)), fromSession(s({ id: 's2', created_at: '2026-12-25T10:00:00Z' }), 2));
     expect(runningFor(map, 'researcher')?.sessionId).toBe('s2');
     expect(runningFor(map, 'writer')).toBeNull();
+  });
+});
+
+describe('asking for the approvals again', () => {
+  const asks = (id: string) => ({ kind: 'approval_request', data: { approval_id: id, title: 't' } });
+  const decided = (id: string) => ({ kind: 'approval_decision', data: { approval_id: id, decision: 'approved' } });
+  const after = (events: Parameters<typeof apply>[2]) => waitsAnew(apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', events), 's1', events);
+  it('is worth it when the session waits on an approval these events asked for', () => {
+    expect(after([asks('a1')])).toBe(true);
+    expect(after([asks('a1'), decided('a1'), asks('a2')])).toBe(true);
+  });
+  it('is not for one decided since, as in a replay, nor when none was asked for', () => {
+    expect(after([asks('a1'), decided('a1')])).toBe(false);
+    expect(after([{ kind: 'token', text: 'x' }])).toBe(false);
+    const waiting = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [asks('a1')]);
+    expect(waitsAnew(waiting, 's1', [{ kind: 'token', text: 'x' }])).toBe(false);
+  });
+  it('is not for a session no longer followed', () => {
+    expect(waitsAnew({}, 's1', [asks('a1')])).toBe(false);
   });
 });
 

@@ -24,7 +24,6 @@ export interface Running {
   botId: string;
   text: string;
   live: Live;
-  startedHere: boolean;
   startedAt: number;
 }
 
@@ -53,23 +52,16 @@ export function fromSession(s: SessionBrief, now: number): Running {
     botId: ownerOf(s),
     text: s.task,
     live: s.state === 'paused' ? { ...live, paused: pauseOf(s) } : live,
-    startedHere: false,
     startedAt: Number.isNaN(created) ? now : created,
   };
 }
 
 export function started(sessionId: string, botId: string, text: string, now: number): Running {
-  return { sessionId, botId, text, live: emptyLive(), startedHere: true, startedAt: now };
+  return { sessionId, botId, text, live: emptyLive(), startedAt: now };
 }
 
 export function begin(map: RunMap, r: Running): RunMap {
   return map[r.sessionId] ? map : { ...map, [r.sessionId]: r };
-}
-
-/** Marks a followed session as sent from this phone: a list can name it before its own POST answers. */
-export function claim(map: RunMap, sessionId: string): RunMap {
-  const r = map[sessionId];
-  return !r || r.startedHere ? map : { ...map, [sessionId]: { ...r, startedHere: true } };
 }
 
 const withLive = (map: RunMap, r: Running, live: Live): RunMap => (live === r.live ? map : { ...map, [r.sessionId]: { ...r, live } });
@@ -79,15 +71,21 @@ export function apply(map: RunMap, sessionId: string, events: LedgerEvent[]): Ru
   return r ? withLive(map, r, events.reduce(fold, r.live)) : map;
 }
 
-/** The list settles whether a followed session is paused, both ways: a pause's event says neither the listed reason nor
- *  whether the supervisor halted it. A session the list does not name is left alone. */
+/** Whether the computer's approvals are worth reading again after these events: they asked for one, and the session waits
+ *  still. A replay brings each request together with its decision. */
+export const waitsAnew = (map: RunMap, sessionId: string, events: LedgerEvent[]) =>
+  !!map[sessionId]?.live.approvalId && events.some(e => e.kind === 'approval_request');
+
+/** The list settles whether a followed session is paused, both ways: a pause's event does not say whether the
+ *  supervisor halted it. Setting a pause drops the half-written words, as the event does. A session the list does not
+ *  name is left alone. */
 export function settle(map: RunMap, sessions: SessionBrief[]): RunMap {
   return sessions.reduce((next, s) => {
     const r = next[s.id];
     if (!r) return next;
     const paused = s.state === 'paused' ? pauseOf(s) : null;
     if (r.live.paused?.reason === paused?.reason && r.live.paused?.halted === paused?.halted) return next;
-    return withLive(next, r, { ...r.live, paused });
+    return withLive(next, r, { ...r.live, paused, stream: paused ? '' : r.live.stream });
   }, map);
 }
 
