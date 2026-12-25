@@ -11,7 +11,7 @@ import { describe } from '@/lib/approvals';
 import { GETTING_BRIEFING } from '@/lib/speech';
 import { readCache, writeCache } from '@/lib/cache';
 import { machineOf } from '@/lib/pairing';
-import type { SessionBrief } from '@/lib/sessions';
+import { ACTIVE, type SessionBrief } from '@/lib/sessions';
 import { ago, longDay } from '@/lib/time';
 import { useTheme } from '@/lib/theme';
 import { useApp, usePending } from '@/state/app';
@@ -22,7 +22,6 @@ interface AgendaEvent { title: string; time: string; all_day: boolean; start: st
 interface Agenda { date: string; birthdays: string[]; events: AgendaEvent[]; warnings: string[] }
 interface Home { agenda: Agenda | null; weather: string; sessions: SessionBrief[]; morning?: boolean }
 
-const ACTIVE = new Set(['running', 'waiting_approval', 'paused']);
 const EVERY_MS = 30_000;
 
 export default function HomeScreen() {

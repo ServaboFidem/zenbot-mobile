@@ -24,8 +24,10 @@ contract this app is built against. The design the app follows is the Claude Des
   thread, Chat or Home comes into view (and every 30 s on Home), when the app returns to the foreground, when a task
   pauses or resumes, and every 10 s on a thread. Room turns, routine runs and the tasks of studio and closed bots are
   not followed. A paused task shows a card with the reason: Try again and Stop, or, when the supervisor halted it,
-  Keep trying and Give me your best answer. A finished exchange says how it ended (Cut short with "Why this stopped",
-  Stopped, Interrupted, This task failed, with Retry on the newest one that did not finish), says when earlier turns
+  Keep trying and Give me your best answer. A refused button (the card's, or Stop) says why under the thread, and the
+  line stays when the card goes. The thread keeps to the end of a streaming reply until the reader scrolls up, and
+  again once they are back near the end. A finished exchange says how it ended (Cut short with "Why this stopped",
+  Stopped, Interrupted, This task failed, with Retry when the newest one was stopped, interrupted or failed), says when earlier turns
   could not be summarised, and marks a set-aside one. While anything runs, a strip over the tabs says what (waiting on
   your approval, paused, "<bot> is replying" or how many bots are working) and opens that chat.
 
@@ -199,7 +201,7 @@ Imports use the `@/` alias for `src/`.
   image shows as its address and is never fetched, and a link shows its full real address and opens only when it is
   `http` or `https` (`openable`). Pictures load only from the harness's attachment route with the bearer. Don't add a
   WebView or an HTML renderer for replies.
-- **Words streamed before a pause, a retry or a dropped connection are never shown as the reply.**
+- **Words streamed before a pause, a retry or a dropped connection are never kept as part of the reply: they are dropped when the task pauses or the stream opens again.**
 - **Question forms** are parsed by `parseQuestionForm`, which returns only known keys and never throws. It is ported
   from the desktop's `src/gui/question-form.js`; keep the answer message the same as the desktop's.
 - **Approvals:** never shorten the command or path the harness sent (it wraps); Reject is one tap; Approve is the
@@ -353,6 +355,7 @@ against a real harness. Still to be seen:
 9. Send the app to the background mid-reply and come back: the reply is followed again.
 10. A routine's run and a room's turn do not show in any one-to-one thread.
 11. Read replies aloud still speaks only for a message sent from the phone.
+12. Scroll up during a streamed reply: the thread stays where it was put. Scroll back down: it follows the end again.
 
 The harness's Tailscale side has not been seen to fail on a real phone. The signed-out screen has run only in its
 unit tests. `react-native-reanimated`, `react-native-worklets` and
