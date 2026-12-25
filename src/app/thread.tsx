@@ -1,5 +1,6 @@
-// A thread with one bot; ZenBot is the default. The reply being made shows live from the session's events: its tool
-// steps, the approval it waits on, and its newest text (the harness sends a step's text whole, not word by word).
+// A thread with one bot; ZenBot is the default. The reply being made shows live from the session's events, whether it
+// was started here or on the computer: its tool steps, the approval it waits on, its text as it is written, and why it
+// is paused. A finished one says how it ended.
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -11,13 +12,19 @@ import { AttachmentView } from '@/components/AttachmentView';
 import { Markdown } from '@/components/Markdown';
 import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
-import { BotTile, Enso, IconButton, T } from '@/components/ui';
-import { routedNote, stepsSummary, type Exchange, type Live } from '@/lib/chat';
+import { BotTile, Button, Enso, IconButton, T } from '@/components/ui';
+import {
+  actionFailure, canRetry, emptyReplyNote, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING, stepsSummary, stopNote,
+  type Exchange, type Live,
+} from '@/lib/chat';
+import { NOT_PAUSED, pauseActions, STILL_DOWN, type PauseAction } from '@/lib/sessions';
 import { MONO, useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
 import { ASSISTANT_ID, useChat } from '@/state/chat';
 import { useSpeech } from '@/state/speech';
+
+const SYNC_MS = 10_000;
 
 export default function Thread() {
   const t = useTheme();
@@ -25,7 +32,9 @@ export default function Thread() {
   const { bot: param } = useLocalSearchParams<{ bot?: string }>();
   const botId = param || ASSISTANT_ID;
   const zen = botId === ASSISTANT_ID;
-  const { bots, conversations, runningFor, sending, error, notice, open, send, stop, clearError, loadBots } = useChat();
+  const {
+    bots, conversations, runningFor, sending, error, notice, open, send, syncSessions, stop, resume, retry, wrapUp, clearError, loadBots,
+  } = useChat();
   const { client, approvals, connection, showToast } = useApp();
   const speech = useSpeech();
   const { setViewingBot, stop: stopSpeech } = speech;
@@ -33,6 +42,7 @@ export default function Thread() {
   const reading = speech.prefs.readReplies;
   const [draft, setDraft] = useState('');
   const [newTopic, setNewTopic] = useState(false);
+  const [actionError, setActionError] = useState({ sessionId: '', line: '' });
   const scroll = useRef<ScrollViewInstance>(null);
   const bot = bots.find(b => b.id === botId);
   const name = zen ? 'ZenBot' : bot?.name ?? botId;
@@ -40,11 +50,25 @@ export default function Thread() {
   const live = runningFor(botId);
   const exchanges = (conv?.exchanges ?? []).filter(x => x.outcome !== 'edit');
 
+  const shownLength = live ? shownText(live.live).length : 0;
+
+  // `clearError` is a new function on every render of the provider, so on every piece of streamed text: as a dependency
+  // it would read the conversation again each time
+  const clearErrorNow = useRef(clearError);
+  useEffect(() => { clearErrorNow.current = clearError; }, [clearError]);
+
   useFocusEffect(useCallback(() => {
-    clearError();
+    clearErrorNow.current();
     open(botId).catch(() => {});
+    syncSessions();
     if (!bots.length) loadBots().catch(() => {});
-  }, [botId, open, clearError, bots.length, loadBots]));
+  }, [botId, open, syncSessions, bots.length, loadBots]));
+
+  // finds a task started on the computer while this thread is on screen
+  useFocusEffect(useCallback(() => {
+    const timer = setInterval(syncSessions, SYNC_MS);
+    return () => clearInterval(timer);
+  }, [syncSessions]));
 
   // replies are read aloud only while their chat is on screen
   useFocusEffect(useCallback(() => {
@@ -52,7 +76,7 @@ export default function Thread() {
     return () => setViewingBot(null);
   }, [botId, setViewingBot]));
 
-  useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50); }, [exchanges.length, live?.live.text, live?.live.steps.length]);
+  useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50); }, [exchanges.length, shownLength, live?.live.steps.length]);
 
   const submit = async (text: string, opts: { answersTo?: string } = {}) => {
     stopSpeech(); // a new message: the last reply's reading is over
@@ -65,11 +89,29 @@ export default function Thread() {
     }
   };
 
+  /** Does what a button asks of a session. Answers the line to show for it, '' for none; never rejects. */
+  const act = async (sessionId: string, key: PauseAction): Promise<string> => {
+    try {
+      if (key === 'retry') return (await retry(sessionId)) ? '' : STILL_DOWN;
+      await { resume, wrapUp, stop }[key](sessionId);
+      return '';
+    } catch (e) {
+      return actionFailure(e, key, NOT_PAUSED);
+    }
+  };
+
+  const stopLive = async (sessionId: string) => {
+    setActionError({ sessionId, line: '' });
+    setActionError({ sessionId, line: await act(sessionId, 'stop') });
+  };
+
   // which session's form a later message answered, and with what
   const answers = new Map<string, string>();
   for (const x of exchanges) if (x.answers_to) answers.set(x.answers_to, answeredLine(x.user));
   const busy = !!live || !!sending;
-  const subtitle = live ? (live.live.approvalId ? 'Waiting on your approval' : 'Replying…') : zen ? 'Main assistant' : bot?.role ?? '';
+  // a refused Stop is about one session: it goes when that session does
+  const errorLine = (live?.sessionId === actionError.sessionId && actionError.line) || error;
+  const subtitle = live ? (live.live.paused ? 'Paused' : live.live.approvalId ? 'Waiting on your approval' : 'Replying…') : zen ? 'Main assistant' : bot?.role ?? '';
 
   return (
     <MainScreen>
@@ -108,12 +150,14 @@ export default function Thread() {
               last={i === exchanges.length - 1} busy={busy} answered={x.session_id ? answers.get(x.session_id) ?? null : null}
               imageHeaders={client?.headers() ?? {}} imageUrl={path => client?.url(path) ?? ''}
               approvalWhat={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }}
+              onAction={key => act(x.session_id, key)}
               onAnswer={text => submit(text, { answersTo: x.session_id })}
               onRetry={() => submit(x.user)}
               onCopy={async text => { await Clipboard.setStringAsync(text); showToast('Copied.'); }} />
           ))}
           {live && !exchanges.some(x => x.session_id === live.sessionId) && (
-            <LiveView live={live.live} botName={name} onApproval={id => router.push({ pathname: '/approval/[id]', params: { id } })} what={() => 'is waiting on your approval.'} />
+            <LiveView key={live.sessionId} live={live.live} botName={name} onAction={key => act(live.sessionId, key)}
+              onApproval={id => router.push({ pathname: '/approval/[id]', params: { id } })} what={() => 'is waiting on your approval.'} />
           )}
           {sending === botId && !live && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -122,7 +166,7 @@ export default function Thread() {
             </View>
           )}
           {!!notice && <Divider text={notice} />}
-          {!!error && <T style={{ color: t.dangerText, fontSize: 14 }}>{error}</T>}
+          {!!errorLine && <T style={{ color: t.dangerText, fontSize: 14 }}>{errorLine}</T>}
         </ScrollView>
 
         <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.canvas, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8) + 8 }}>
@@ -137,7 +181,7 @@ export default function Thread() {
               style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }}
             />
             {live ? (
-              <IconButton name="stop_filled" label="Stop" onPress={() => stop(live.sessionId).catch(() => {})} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
+              <IconButton name="stop_filled" label="Stop" onPress={() => void stopLive(live.sessionId)} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
             ) : (
               <IconButton name="send_filled" label="Send" color={draft.trim() ? t.onFill : t.muted}
                 onPress={() => { if (draft.trim() && !sending && connection !== 'unreachable') submit(draft); }}
@@ -224,8 +268,39 @@ function ApprovalCard({ id, botName, what }: { id: string; botName: string; what
   );
 }
 
-function LiveView({ live, botName, what }: { live: Live; botName: string; onApproval: (id: string) => void; what: (id: string) => string }) {
+/** Why a task is paused, and what the owner can do about it. The reason is the computer's: plain text. */
+function PausedCard({ live, reason, onAction }: { live: Live; reason: string; onAction: (key: PauseAction) => Promise<string> }) {
   const t = useTheme();
+  const [busy, setBusy] = useState(false);
+  const [line, setLine] = useState('');
+  const press = async (key: PauseAction) => {
+    setBusy(true);
+    setLine('');
+    setLine(await onAction(key));
+    setBusy(false);
+  };
+  return (
+    <View style={{ gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 8, backgroundColor: t.warningTint, borderWidth: 1, borderColor: t.warningText }}>
+      <T style={{ fontWeight: '600', fontSize: 14 }}>Paused</T>
+      {!!reason && <Text selectable style={{ color: t.ink, fontSize: 14 }}>{reason}</Text>}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {pauseActions(live).map(a => (
+          <Button key={a.key} label={a.label} kind={a.primary ? 'primary' : 'outline'} height={44} disabled={busy} onPress={() => void press(a.key)} />
+        ))}
+      </View>
+      {!!line && <T style={{ fontSize: 14 }}>{line}</T>}
+    </View>
+  );
+}
+
+/** One session's: mount it with a `key` for each, since the paused card holds that session's last answer. */
+function LiveView({ live, botName, onAction, what }: {
+  live: Live; botName: string; onApproval: (id: string) => void; what: (id: string) => string;
+  /** Answers the line to show under the paused card's buttons, '' for none. */
+  onAction: (key: PauseAction) => Promise<string>;
+}) {
+  const t = useTheme();
+  const text = shownText(live);
   return (
     <View style={{ gap: 10 }}>
       <Steps live={live} />
@@ -236,12 +311,15 @@ function LiveView({ live, botName, what }: { live: Live; botName: string; onAppr
         </View>
       ))}
       {live.approvalId && <ApprovalCard id={live.approvalId} botName={botName} what={what(live.approvalId)} />}
-      {live.text ? (
+      {!!text && (
         <View>
-          <Markdown text={live.text} />
-          <View style={{ width: 8, height: 16, marginTop: 4, backgroundColor: t.brandText, borderRadius: 1 }} />
+          <Markdown text={text} />
+          {!live.paused && <View style={{ width: 8, height: 16, marginTop: 4, backgroundColor: t.brandText, borderRadius: 1 }} />}
         </View>
-      ) : !live.approvalId ? (
+      )}
+      {live.paused ? (
+        <PausedCard live={live} reason={live.paused.reason} onAction={onAction} />
+      ) : !text && !live.approvalId ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <SpinnerRing color={t.brandText} />
           <T muted style={{ fontSize: 14 }}>Working…</T>
@@ -252,10 +330,10 @@ function LiveView({ live, botName, what }: { live: Live; botName: string; onAppr
   );
 }
 
-function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAnswer, onRetry, onCopy }: {
+function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry, onCopy }: {
   x: Exchange; convId: string; botName: string; live: Live | null; last: boolean; busy: boolean; answered: string | null;
   imageHeaders: Record<string, string>; imageUrl: (path: string) => string; approvalWhat: (id: string) => string;
-  onAnswer: (text: string) => Promise<void>; onRetry: () => void; onCopy: (text: string) => void;
+  onAction: (key: PauseAction) => Promise<string>; onAnswer: (text: string) => Promise<void>; onRetry: () => void; onCopy: (text: string) => void;
 }) {
   const t = useTheme();
   const who = x.bot_name || botName;
@@ -267,11 +345,14 @@ function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHea
       </View>
     );
   }
+  const why = stopNote(x);
+  const ending = emptyReplyNote(x) || outcomeLabel(x);
+  const copies = !!x.reply && (x.outcome === 'done' || x.outcome === 'cut_short');
   return (
     <View style={{ gap: 14 }}>
       <UserBubble x={x} />
       {live ? (
-        <LiveView live={live} botName={who} onApproval={() => {}} what={approvalWhat} />
+        <LiveView live={live} botName={who} onAction={onAction} onApproval={() => {}} what={approvalWhat} />
       ) : x.outcome === 'pending' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <SpinnerRing color={t.brandText} />
@@ -288,10 +369,16 @@ function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHea
             <AttachmentView key={a.id} a={a} who={who} headers={imageHeaders} url={imageUrl}
               src={convId ? `/conversations/${encodeURIComponent(convId)}/attachments/${encodeURIComponent(a.id)}` : ''} />
           ))}
-          {x.outcome === 'stopped' || x.outcome === 'interrupted' ? (
+          {!!why && (
+            <View style={{ gap: 4, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: t.line, backgroundColor: t.surfaceSubtle }}>
+              <T style={{ fontWeight: '600', fontSize: 14 }}>{STOP_NOTE_HEADING}</T>
+              <Text selectable style={{ color: t.ink, fontSize: 14 }}>{why}</Text>
+            </View>
+          )}
+          {!!ending && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <T muted style={{ fontSize: 14 }}>{x.outcome === 'stopped' ? 'Stopped.' : 'Interrupted.'}</T>
-              {last && !busy && !!x.user && (
+              <T muted style={[{ fontSize: 14, flexShrink: 1 }, x.outcome === 'failed' && { color: t.dangerText }]}>{ending}</T>
+              {canRetry(x) && last && !busy && (
                 <Pressable accessibilityRole="button" onPress={onRetry}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }}>
                   <Icon name="arrow_clockwise" size={16} color={t.ink} />
@@ -299,12 +386,12 @@ function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHea
                 </Pressable>
               )}
             </View>
-          ) : x.outcome === 'failed' ? (
-            <T style={{ color: t.dangerText, fontSize: 14 }}>This task failed.</T>
-          ) : null}
-          {x.outcome === 'done' && !!x.reply && (
-            <View style={{ flexDirection: 'row', gap: 4 }}>
-              <IconButton name="copy" label="Copy reply" size={36} color={t.muted} onPress={() => onCopy(x.reply)} />
+          )}
+          {!!x.context_overrun && <T muted style={{ fontSize: 13 }}>{OVERRUN_NOTICE}</T>}
+          {(copies || !!x.set_aside) && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {copies && <IconButton name="copy" label="Copy reply" size={36} color={t.muted} onPress={() => onCopy(x.reply)} />}
+              {!!x.set_aside && <T muted style={{ fontSize: 13 }}>Set aside</T>}
             </View>
           )}
         </View>
