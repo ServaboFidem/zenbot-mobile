@@ -35,6 +35,8 @@ export interface Bot {
 
 export { chattable } from '@/lib/chat';
 
+const LOST_TOUCH = 'Lost touch with ZenBot while it was replying. The reply shows here once it can be reached.';
+
 /** One session's open stream, and the events gathered from it until the screen is next redrawn. */
 interface Stream {
   stop(): void;
@@ -94,6 +96,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const streams = useRef(new Map<string, Stream>());
   const ended = useRef(new Set<string>()); // sessions that are over: a list read before they ended must not bring them back
   const sentHere = useRef(new Set<string>()); // sessions this phone started, however they came to be followed
+  const lostTouch = useRef<string | null>(null); // the session the LOST_TOUCH error is about
   const [oneRead] = useState(() => oneAtATime<SessionBrief[] | null>());
   const unmounted = useRef(false);
   const replyListeners = useRef(new Set<ReplyListener>());
@@ -154,21 +157,36 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const stream: Stream = { stop: () => {}, batch };
     streams.current.set(sessionId, stream); // before it opens, so two calls in a row open one
     updateRunning(m => begin(m, r));
+    if (lostTouch.current === sessionId) {
+      lostTouch.current = null;
+      setError(shown => (shown === LOST_TOUCH ? '' : shown));
+    }
 
     const end = (reason: unknown) => {
       stream.stop();
       streams.current.delete(sessionId);
-      // out of reach is not over: the next syncSessions follows it again
-      if (reason === 'unreachable') setError("Lost touch with ZenBot while it was replying. The reply shows here once it can be reached.");
-      else ended.current.add(sessionId);
+      const lost = reason === 'unreachable';
+      if (lost) {
+        // out of reach is not over: it leaves the map now, so a sync during the read below follows it again
+        updateRunning(m => finish(m, sessionId));
+        lostTouch.current = sessionId;
+        setError(LOST_TOUCH);
+      } else {
+        ended.current.add(sessionId);
+      }
       // read the conversation again, which now holds the reply
       open(botId)
         .then(record => {
+          // followed again since: that stream tells the listeners when it ends
+          if (lost && (streams.current.has(sessionId) || ended.current.has(sessionId))) return;
           const x = record?.exchanges.find(ex => ex.session_id === sessionId);
           if (x) for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, sentHere.current.has(sessionId));
         })
         .catch(() => {})
-        .finally(() => updateRunning(m => finish(m, sessionId)));
+        .finally(() => {
+          // the entry stays until the reply is read, so the thread never shows neither; a newer stream's is not ours
+          if (!lost && !streams.current.has(sessionId)) updateRunning(m => finish(m, sessionId));
+        });
     };
 
     stream.stop = followSession(client, sessionId, {

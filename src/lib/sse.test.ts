@@ -60,6 +60,15 @@ describe('followSession', () => {
     expect(seen).toEqual([{ kind: 'end', state: 'done' }]);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+  it("retries the host check's plain-text 400, and takes the harness's own 400 as a refusal", async () => {
+    const plain = { ok: false, status: 400, text: async () => 'Invalid host header', body: null };
+    const fetch = jest.fn<Promise<any>, any[]>(async () => good()).mockResolvedValueOnce(plain);
+    const first = await new Promise<LedgerEvent>(resolve => followSession(client, 's1', { fetch, retryMs: 1, onEvent: resolve }));
+    expect(first).toEqual({ kind: 'end', state: 'done' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const own = await new Promise<LedgerEvent>(resolve => followSession(client, 's1', { fetch: async () => refusing(400), retryMs: 1, onEvent: resolve }));
+    expect(own.data).toEqual({ reason: 'refused', message: 'No.' });
+  });
   it('gives up as unreachable when the 5xx goes on', async () => {
     const fetch = jest.fn(async () => refusing(500));
     const e = await new Promise<LedgerEvent>(resolve => followSession(client, 's1', { fetch, retryMs: 1, maxRetries: 2, onEvent: resolve }));

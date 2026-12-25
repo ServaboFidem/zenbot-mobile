@@ -68,7 +68,8 @@ export function detailOf(body: unknown): string {
   return '';
 }
 
-async function readJson(res: Response): Promise<unknown> {
+/** A response's body: null when empty, undefined when it is not JSON. */
+export async function readJson(res: { text(): Promise<string> }): Promise<unknown> {
   const text = await res.text();
   if (!text) return null;
   try {
@@ -76,6 +77,15 @@ async function readJson(res: Response): Promise<unknown> {
   } catch {
     return undefined; // not JSON: Tailscale's own error page, or the host check's plain text
   }
+}
+
+/** Which of the three failures a response that is not ok is, by its status and its body as `readJson` gave it. */
+export function failureOf(status: number, body: unknown): SignedOut | Unreachable | HttpError {
+  if (isSignInRequired(status, body)) return new SignedOut();
+  // A 502 or 504 that is not the harness's JSON comes from Tailscale serve with nothing behind it; a 400 that is
+  // not JSON is the host check, which refuses the tailnet name while the computer's serve is not on.
+  if (body === undefined && [400, 502, 503, 504].includes(status)) return new Unreachable();
+  return new HttpError(status, detailOf(body));
 }
 
 export interface Client {
@@ -136,14 +146,9 @@ export function makeClient({ host, credential, fetch: f = globalThis.fetch as Fe
       throw new Unreachable();
     }
     if (res.ok) return data as T;
-    if (isSignInRequired(res.status, data)) {
-      onSignedOut?.();
-      throw new SignedOut();
-    }
-    // A 502 or 504 that is not the harness's JSON comes from Tailscale serve with nothing behind it; a 400 that is
-    // not JSON is the host check, which refuses the tailnet name while the computer's serve is not on.
-    if (data === undefined && [400, 502, 503, 504].includes(res.status)) throw new Unreachable();
-    throw new HttpError(res.status, detailOf(data));
+    const failure = failureOf(res.status, data);
+    if (failure instanceof SignedOut) onSignedOut?.();
+    throw failure;
   }
 
   async function download(path: string, dest: string, onProgress?: (bytes: number) => void, signal?: AbortSignal) {

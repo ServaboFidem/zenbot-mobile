@@ -3,7 +3,7 @@
 // so a reconnect dedupes by event id. `token` events are never replayed, so a reconnect loses the step being
 // written; a `reopen` event says so. A stream ends after the `end` event.
 
-import { HttpError, SignedOut, Unreachable, detailOf, isSignInRequired, type Client } from './http';
+import { HttpError, SignedOut, Unreachable, failureOf, readJson, type Client } from './http';
 
 export interface LedgerEvent {
   id?: string;
@@ -80,10 +80,9 @@ export function followSession(client: Client, sessionId: string, opts: StreamOpt
           signal: ctrl.signal,
         });
         if (!res.ok) {
-          let body: unknown;
-          try { body = JSON.parse(await res.text()); } catch { body = undefined; }
-          if (isSignInRequired(res.status, body)) { opts.onSignedOut?.(); throw new SignedOut(); }
-          throw new HttpError(res.status, detailOf(body));
+          const failure = failureOf(res.status, await readJson(res));
+          if (failure instanceof SignedOut) opts.onSignedOut?.();
+          throw failure;
         }
         if (!res.body) throw new Unreachable();
         if (opened > 0) opts.onEvent({ kind: 'reopen' });
@@ -107,7 +106,7 @@ export function followSession(client: Client, sessionId: string, opts: StreamOpt
         // the body ended without `end`: the connection dropped; open it again
       } catch (err) {
         if (ctrl.signal.aborted) return;
-        // a 5xx is the computer (or Tailscale serve in front of it) out of order for now, not a refusal
+        // a 5xx is the computer out of order for now, not a refusal
         if (err instanceof SignedOut || (err instanceof HttpError && err.status < 500)) {
           opts.onEvent({ kind: 'error', data: { reason: err instanceof SignedOut ? 'signed_out' : 'refused', message: err.message } });
           return;
