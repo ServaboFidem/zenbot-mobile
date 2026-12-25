@@ -24,12 +24,16 @@ export interface Exchange {
   user: string;
   session_id: string;
   reply: string;
-  outcome: string; // pending|done|failed|stopped|interrupted|routed|edit
+  outcome: string; // pending|done|cut_short|failed|stopped|interrupted|routed|edit
   at: string;
   attachments?: Attachment[];
   files?: FileRef[];
   answers_to?: string;
   bot_name?: string;
+  /** Why the task was stopped before it finished, on a cut_short exchange. */
+  stop_note?: string;
+  context_overrun?: boolean;
+  set_aside?: boolean;
 }
 
 export interface Conversation {
@@ -178,3 +182,32 @@ export const userText = (ex: Exchange) => ex.user;
 export function formLive(exchanges: Exchange[], index: number, busy: boolean): boolean {
   return !busy && index === exchanges.length - 1 && exchanges[index].outcome === 'done';
 }
+
+export const STOP_NOTE_HEADING = 'Why this stopped';
+export const OVERRUN_NOTICE =
+  "Earlier turns could not be summarised: the summary model's context is too small. Change the summary model on your computer.";
+
+/** Why a task stopped with its best answer as the reply; shown under it. */
+export const stopNote = (x: Exchange) => (x.outcome === 'cut_short' ? x.stop_note || '' : '');
+
+/** Why there is no reply. A port of emptyReplyNote in src/gui/actions.js in open-zenbot. */
+export function emptyReplyNote(x: Exchange): string {
+  if (x.reply) return '';
+  if (x.outcome === 'stopped') return 'Stopped before finishing.';
+  if (x.outcome === 'interrupted') return 'Interrupted: the app closed before this finished.';
+  return '';
+}
+
+const LABELS: Record<string, string> = {
+  cut_short: 'Cut short',
+  stopped: 'Stopped.',
+  interrupted: 'Interrupted.',
+  failed: 'This task failed.',
+};
+
+/** An exchange's badge in words; empty for one that finished. After outcomeLabel in src/gui/actions.js in open-zenbot,
+ *  in the phone's words. */
+export const outcomeLabel = (x: Exchange) => LABELS[x.outcome] ?? '';
+
+/** Retry sends the user's message again, when the task did not finish. */
+export const canRetry = (x: Exchange) => ['stopped', 'interrupted', 'failed'].includes(x.outcome) && !!x.user;
