@@ -1,4 +1,4 @@
-import { actionFailure, attachmentShape, canRetry, chattable, emptyLive, emptyReplyNote, fold, OVERRUN_NOTICE, outcomeLabel, routedNote, shownText, STOP_NOTE_HEADING, stepsSummary, stopNote } from './chat';
+import { actionFailure, attachmentShape, canRetry, chattable, emptyLive, emptyReplyNote, fold, followsEnd, OVERRUN_NOTICE, outcomeLabel, routedNote, shownText, STOP_NOTE_HEADING, stepsSummary, stopNote } from './chat';
 import { HttpError, Unreachable } from './http';
 
 describe('fold', () => {
@@ -123,6 +123,21 @@ describe("a finished exchange's notes", () => {
   });
   it('keeps the notice in the words of the phone', () => {
     expect(OVERRUN_NOTICE).toBe("Earlier turns could not be summarised: the summary model's context is too small. Change the summary model on your computer.");
+  });
+});
+
+describe('following the end of the thread', () => {
+  const at = (y: number) => ({ y, height: 600, content: 2000 }); // the end is at 1400
+  it('stops when the reader scrolls up, and starts again near the end', () => {
+    expect(followsEnd(true, 1400, at(1000))).toBe(false);
+    expect(followsEnd(false, 1000, at(1200))).toBe(false);
+    expect(followsEnd(false, 1200, at(1350))).toBe(true);
+  });
+  it('goes on through its own scroll down, however far the end is', () => {
+    expect(followsEnd(true, 200, at(700))).toBe(true);
+  });
+  it('goes on when the content shrinks under a reader at the end', () => {
+    expect(followsEnd(true, 1400, { y: 900, height: 600, content: 1500 })).toBe(true);
   });
 });
 

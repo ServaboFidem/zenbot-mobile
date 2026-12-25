@@ -3,7 +3,7 @@
 // is paused. A finished one says how it ended.
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,8 +14,8 @@ import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
 import { BotTile, Button, Enso, IconButton, T } from '@/components/ui';
 import {
-  actionFailure, canRetry, emptyReplyNote, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING, stepsSummary, stopNote,
-  type Exchange, type Live,
+  actionFailure, canRetry, emptyReplyNote, followsEnd, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING,
+  stepsSummary, stopNote, type Exchange, type Live,
 } from '@/lib/chat';
 import { NOT_PAUSED, pauseActions, STILL_DOWN, type PauseAction } from '@/lib/sessions';
 import { MONO, useTheme } from '@/lib/theme';
@@ -25,6 +25,10 @@ import { ASSISTANT_ID, useChat } from '@/state/chat';
 import { useSpeech } from '@/state/speech';
 
 const SYNC_MS = 10_000;
+const NO_REFUSAL = { botId: '', sessionId: '', line: '' };
+
+/** What came of a button on a paused task, and the line its card shows for it. */
+interface Acted { ok: boolean; line: string }
 
 export default function Thread() {
   const t = useTheme();
@@ -42,8 +46,10 @@ export default function Thread() {
   const reading = speech.prefs.readReplies;
   const [draft, setDraft] = useState('');
   const [newTopic, setNewTopic] = useState(false);
-  const [actionError, setActionError] = useState({ sessionId: '', line: '' });
+  // why an action on a session was refused: kept here, not in the paused card, which goes once the sessions are read again
+  const [refusal, setRefusal] = useState(NO_REFUSAL);
   const scroll = useRef<ScrollViewInstance>(null);
+  const end = useRef({ follow: true, y: 0 }); // whether new text scrolls the thread, and where it was scrolled to last
   const bot = bots.find(b => b.id === botId);
   const name = zen ? 'ZenBot' : bot?.name ?? botId;
   const conv = conversations[botId] ?? null;
@@ -52,17 +58,12 @@ export default function Thread() {
 
   const shownLength = live ? shownText(live.live).length : 0;
 
-  // `clearError` is a new function on every render of the provider, so on every piece of streamed text: as a dependency
-  // it would read the conversation again each time
-  const clearErrorNow = useRef(clearError);
-  useEffect(() => { clearErrorNow.current = clearError; }, [clearError]);
-
   useFocusEffect(useCallback(() => {
-    clearErrorNow.current();
+    clearError();
     open(botId).catch(() => {});
     syncSessions();
     if (!bots.length) loadBots().catch(() => {});
-  }, [botId, open, syncSessions, bots.length, loadBots]));
+  }, [botId, open, clearError, syncSessions, bots.length, loadBots]));
 
   // finds a task started on the computer while this thread is on screen
   useFocusEffect(useCallback(() => {
@@ -70,16 +71,24 @@ export default function Thread() {
     return () => clearInterval(timer);
   }, [syncSessions]));
 
-  // replies are read aloud only while their chat is on screen
+  // replies are read aloud only while their chat is on screen; a refusal goes when the owner leaves it
   useFocusEffect(useCallback(() => {
     setViewingBot(botId);
-    return () => setViewingBot(null);
+    return () => { setViewingBot(null); setRefusal(NO_REFUSAL); };
   }, [botId, setViewingBot]));
 
-  useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50); }, [exchanges.length, shownLength, live?.live.steps.length]);
+  // hidden while a newer session of this bot runs: it was not about that one
+  const refused = refusal.botId === botId && (!live || live.sessionId === refusal.sessionId) ? refusal.line : '';
+
+  const toEnd = () => setTimeout(() => { if (end.current.follow) scroll.current?.scrollToEnd({ animated: true }); }, 50);
+  useEffect(() => { end.current.follow = true; }, [botId]);
+  useEffect(() => { toEnd(); }, [exchanges.length, shownLength, live?.live.steps.length, live?.live.paused, refused]);
 
   const submit = async (text: string, opts: { answersTo?: string } = {}) => {
     stopSpeech(); // a new message: the last reply's reading is over
+    setRefusal(NO_REFUSAL);
+    end.current.follow = true;
+    toEnd();
     try {
       await send(botId, text, { newTopic: zen && newTopic, ...opts });
       if (!opts.answersTo) setDraft('');
@@ -89,28 +98,26 @@ export default function Thread() {
     }
   };
 
-  /** Does what a button asks of a session. Answers the line to show for it, '' for none; never rejects. */
-  const act = async (sessionId: string, key: PauseAction): Promise<string> => {
+  /** Does what a button asks of a session; a refusal shows under the thread. Never rejects. */
+  const act = async (sessionId: string, key: PauseAction): Promise<Acted> => {
+    setRefusal(NO_REFUSAL);
     try {
-      if (key === 'retry') return (await retry(sessionId)) ? '' : STILL_DOWN;
+      if (key === 'retry') {
+        const resumed = await retry(sessionId);
+        return { ok: resumed, line: resumed ? '' : STILL_DOWN };
+      }
       await { resume, wrapUp, stop }[key](sessionId);
-      return '';
+      return { ok: true, line: '' };
     } catch (e) {
-      return actionFailure(e, key, NOT_PAUSED);
+      setRefusal({ botId, sessionId, line: actionFailure(e, key, NOT_PAUSED) });
+      return { ok: false, line: '' };
     }
-  };
-
-  const stopLive = async (sessionId: string) => {
-    setActionError({ sessionId, line: '' });
-    setActionError({ sessionId, line: await act(sessionId, 'stop') });
   };
 
   // which session's form a later message answered, and with what
   const answers = new Map<string, string>();
   for (const x of exchanges) if (x.answers_to) answers.set(x.answers_to, answeredLine(x.user));
   const busy = !!live || !!sending;
-  // a refused Stop is about one session: it goes when that session does
-  const errorLine = (live?.sessionId === actionError.sessionId && actionError.line) || error;
   const subtitle = live ? (live.live.paused ? 'Paused' : live.live.approvalId ? 'Waiting on your approval' : 'Replying…') : zen ? 'Main assistant' : bot?.role ?? '';
 
   return (
@@ -137,7 +144,10 @@ export default function Thread() {
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView ref={scroll} contentContainerStyle={{ gap: 14, padding: 16 }} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroll} contentContainerStyle={{ gap: 14, padding: 16 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+          onScroll={({ nativeEvent: { contentOffset: { y }, layoutMeasurement, contentSize } }) => {
+            end.current = { follow: followsEnd(end.current.follow, end.current.y, { y, height: layoutMeasurement.height, content: contentSize.height }), y };
+          }}>
           {!exchanges.length && !live && (
             <View style={{ gap: 8, paddingVertical: 40, paddingHorizontal: 8, alignItems: 'center' }}>
               <T style={{ fontSize: 18, fontWeight: '600' }}>{zen ? 'Ask ZenBot anything' : `Message ${name}`}</T>
@@ -156,8 +166,11 @@ export default function Thread() {
               onCopy={async text => { await Clipboard.setStringAsync(text); showToast('Copied.'); }} />
           ))}
           {live && !exchanges.some(x => x.session_id === live.sessionId) && (
-            <LiveView key={live.sessionId} live={live.live} botName={name} onAction={key => act(live.sessionId, key)}
-              onApproval={id => router.push({ pathname: '/approval/[id]', params: { id } })} what={() => 'is waiting on your approval.'} />
+            <Fragment key={live.sessionId}>
+              <UserBubble x={{ user: live.text }} />
+              <LiveView live={live.live} botName={name} onAction={key => act(live.sessionId, key)}
+                onApproval={id => router.push({ pathname: '/approval/[id]', params: { id } })} what={() => 'is waiting on your approval.'} />
+            </Fragment>
           )}
           {sending === botId && !live && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -166,7 +179,8 @@ export default function Thread() {
             </View>
           )}
           {!!notice && <Divider text={notice} />}
-          {!!errorLine && <T style={{ color: t.dangerText, fontSize: 14 }}>{errorLine}</T>}
+          {!!refused && <T style={{ color: t.dangerText, fontSize: 14 }}>{refused}</T>}
+          {!!error && <T style={{ color: t.dangerText, fontSize: 14 }}>{error}</T>}
         </ScrollView>
 
         <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.canvas, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8) + 8 }}>
@@ -181,7 +195,7 @@ export default function Thread() {
               style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }}
             />
             {live ? (
-              <IconButton name="stop_filled" label="Stop" onPress={() => void stopLive(live.sessionId)} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
+              <IconButton name="stop_filled" label="Stop" onPress={() => void act(live.sessionId, 'stop')} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
             ) : (
               <IconButton name="send_filled" label="Send" color={draft.trim() ? t.onFill : t.muted}
                 onPress={() => { if (draft.trim() && !sending && connection !== 'unreachable') submit(draft); }}
@@ -205,7 +219,7 @@ function Divider({ text }: { text: string }) {
   );
 }
 
-function UserBubble({ x }: { x: Exchange }) {
+function UserBubble({ x }: { x: Pick<Exchange, 'user' | 'files'> }) {
   const t = useTheme();
   return (
     <View style={{ alignSelf: 'flex-end', maxWidth: '82%', gap: 6, alignItems: 'flex-end' }}>
@@ -269,14 +283,19 @@ function ApprovalCard({ id, botName, what }: { id: string; botName: string; what
 }
 
 /** Why a task is paused, and what the owner can do about it. The reason is the computer's: plain text. */
-function PausedCard({ live, reason, onAction }: { live: Live; reason: string; onAction: (key: PauseAction) => Promise<string> }) {
+function PausedCard({ live, reason, onAction }: { live: Live; reason: string; onAction: (key: PauseAction) => Promise<Acted> }) {
   const t = useTheme();
   const [busy, setBusy] = useState(false);
   const [line, setLine] = useState('');
+  // the pause an action ended: its buttons stay off until the `resume` event takes the card away. A new pause that lands
+  // together with that event keeps the card, and gets its buttons back.
+  const [over, setOver] = useState<Live['paused']>(null);
   const press = async (key: PauseAction) => {
     setBusy(true);
     setLine('');
-    setLine(await onAction(key));
+    const did = await onAction(key);
+    if (did.ok) setOver(live.paused);
+    setLine(did.line);
     setBusy(false);
   };
   return (
@@ -285,7 +304,7 @@ function PausedCard({ live, reason, onAction }: { live: Live; reason: string; on
       {!!reason && <Text selectable style={{ color: t.ink, fontSize: 14 }}>{reason}</Text>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {pauseActions(live).map(a => (
-          <Button key={a.key} label={a.label} kind={a.primary ? 'primary' : 'outline'} height={44} disabled={busy} onPress={() => void press(a.key)} />
+          <Button key={a.key} label={a.label} kind={a.primary ? 'primary' : 'outline'} height={44} disabled={busy || over === live.paused} onPress={() => void press(a.key)} />
         ))}
       </View>
       {!!line && <T style={{ fontSize: 14 }}>{line}</T>}
@@ -296,8 +315,7 @@ function PausedCard({ live, reason, onAction }: { live: Live; reason: string; on
 /** One session's: mount it with a `key` for each, since the paused card holds that session's last answer. */
 function LiveView({ live, botName, onAction, what }: {
   live: Live; botName: string; onApproval: (id: string) => void; what: (id: string) => string;
-  /** Answers the line to show under the paused card's buttons, '' for none. */
-  onAction: (key: PauseAction) => Promise<string>;
+  onAction: (key: PauseAction) => Promise<Acted>;
 }) {
   const t = useTheme();
   const text = shownText(live);
@@ -333,7 +351,7 @@ function LiveView({ live, botName, onAction, what }: {
 function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry, onCopy }: {
   x: Exchange; convId: string; botName: string; live: Live | null; last: boolean; busy: boolean; answered: string | null;
   imageHeaders: Record<string, string>; imageUrl: (path: string) => string; approvalWhat: (id: string) => string;
-  onAction: (key: PauseAction) => Promise<string>; onAnswer: (text: string) => Promise<void>; onRetry: () => void; onCopy: (text: string) => void;
+  onAction: (key: PauseAction) => Promise<Acted>; onAnswer: (text: string) => Promise<void>; onRetry: () => void; onCopy: (text: string) => void;
 }) {
   const t = useTheme();
   const who = x.bot_name || botName;

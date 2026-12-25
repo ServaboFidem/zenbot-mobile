@@ -214,6 +214,15 @@ export const outcomeLabel = (x: Exchange) => LABELS[x.outcome] ?? '';
 /** Retry sends the user's message again, when the task did not finish. */
 export const canRetry = (x: Exchange) => ['stopped', 'interrupted', 'failed'].includes(x.outcome) && !!x.user;
 
+const NEAR_END = 80;
+
+/** Whether the thread keeps to its end as text arrives, after a scroll from `lastY`. Only moving up, away from the end,
+ *  stops it: the thread's own scroll passes places far from the end too, but always on the way down. */
+export function followsEnd(was: boolean, lastY: number, at: { y: number; height: number; content: number }): boolean {
+  if (at.y + at.height >= at.content - NEAR_END) return true;
+  return was && at.y >= lastY;
+}
+
 /** Why the computer did not do what a button asked: its own sentence, except that a 409 from resume or retry is not
  *  worded for the owner and reads as `notPaused` (passed in, since sessions.ts, which has it, imports this module). */
 export function actionFailure(e: unknown, action: PauseAction, notPaused: string): string {
