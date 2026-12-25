@@ -21,12 +21,12 @@ export interface Bot {
   closed?: boolean;
   narrates?: boolean;
   tunes_skills?: boolean;
+  tunes_prompts?: boolean;
   /** The slugs of the skills attached to it. */
   skills?: string[];
 }
 
-/** A bot the phone can chat with: not one that is asked directly by the harness, closed, or a design studio. */
-export const chattable = (b: Bot) => !b.narrates && !b.tunes_skills && !b.closed && !b.studio;
+export { chattable } from '@/lib/chat';
 
 interface Running {
   sessionId: string;

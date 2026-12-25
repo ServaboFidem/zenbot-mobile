@@ -48,8 +48,12 @@ export interface Step {
 
 export interface Live {
   steps: Step[];
-  /** The newest model text of this session; replies arrive a step at a time, not word by word. */
+  /** The last whole step's model text of this session. */
   text: string;
+  /** The step being written, token by token; empty once its turn arrives. */
+  stream: string;
+  /** Why the session is paused, while it is. */
+  paused: { reason: string; halted: boolean } | null;
   /** The approval this session waits on, while it waits. */
   approvalId: string | null;
   approvalTitle: string;
@@ -61,8 +65,15 @@ export interface Live {
 }
 
 export const emptyLive = (): Live => ({
-  steps: [], text: '', approvalId: null, approvalTitle: '', decided: [], error: '', ended: false, endState: '',
+  steps: [], text: '', stream: '', paused: null, approvalId: null, approvalTitle: '', decided: [], error: '', ended: false, endState: '',
 });
+
+/** What the reply reads as now: the step being written, else the last whole one. */
+export const shownText = (live: Live) => live.stream || live.text;
+
+/** A bot the phone can chat with: not one that is asked directly by the harness, closed, or a design studio. */
+export const chattable = (b: { narrates?: boolean; tunes_skills?: boolean; tunes_prompts?: boolean; closed?: boolean; studio?: boolean }) =>
+  !b.narrates && !b.tunes_skills && !b.tunes_prompts && !b.closed && !b.studio;
 
 /** One line for a tool call's arguments: its first string argument, else its keys. Shown in full, wrapped. */
 export function argLine(args: unknown): string {
@@ -75,10 +86,19 @@ export function argLine(args: unknown): string {
 export function fold(live: Live, e: LedgerEvent): Live {
   const d = (e.data ?? {}) as Record<string, any>;
   switch (e.kind) {
+    case 'token':
+      return typeof e.text === 'string' ? { ...live, stream: live.stream + e.text } : live;
     case 'turn': {
-      if (d.role !== 'assistant' || typeof d.content !== 'string' || !d.content.trim()) return live;
-      return { ...live, text: d.content };
+      if (d.role !== 'assistant') return live;
+      const whole = typeof d.content === 'string' && d.content.trim() ? d.content : live.text;
+      return { ...live, stream: '', text: whole };
     }
+    case 'pause':
+      return { ...live, stream: '', paused: { reason: String(d.reason ?? ''), halted: false } };
+    case 'resume':
+      return { ...live, paused: null };
+    case 'reopen':
+      return { ...live, stream: '' };
     case 'tool_start':
       return {
         ...live,
@@ -86,8 +106,11 @@ export function fold(live: Live, e: LedgerEvent): Live {
       };
     case 'tool_call': {
       const steps = [...live.steps];
-      const at = steps.findIndex(s => !s.done && s.tool === d.tool);
-      const done = { tool: String(d.tool ?? ''), detail: argLine(d.arguments), done: true, ok: d.ok !== false };
+      const detail = argLine(d.arguments);
+      // steps of one tool can run side by side and finish out of order: match the argument first
+      let at = steps.findIndex(s => !s.done && s.tool === d.tool && s.detail === detail);
+      if (at < 0) at = steps.findIndex(s => !s.done && s.tool === d.tool);
+      const done = { tool: String(d.tool ?? ''), detail, done: true, ok: d.ok !== false };
       if (at >= 0) steps[at] = { ...steps[at], ...done };
       else steps.push({ key: e.id ?? `${steps.length}`, ...done });
       return { ...live, steps };

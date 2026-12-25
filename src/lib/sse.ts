@@ -12,6 +12,7 @@ export interface LedgerEvent {
   session_id?: string;
   data?: Record<string, unknown>;
   state?: string; // on `end`
+  text?: string; // on `token`
 }
 
 /** Splits a text stream into events. Push decoded text as it arrives; get back the complete events. */

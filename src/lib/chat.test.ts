@@ -1,4 +1,4 @@
-import { attachmentShape, emptyLive, fold, routedNote, stepsSummary } from './chat';
+import { attachmentShape, chattable, emptyLive, fold, routedNote, shownText, stepsSummary } from './chat';
 
 describe('fold', () => {
   it('builds steps and the newest text from events', () => {
@@ -38,5 +38,61 @@ describe('routing and attachments', () => {
     expect(attachmentShape({ id: '1', name: 'cat.jpg' })).toBe('picture');
     expect(attachmentShape({ id: '1', name: 'index.html', site: true })).toBe('design');
     expect(attachmentShape({ id: '1', name: 'notes.pdf' })).toBe('file');
+  });
+});
+
+describe('streamed text', () => {
+  const tok = (text: string) => ({ kind: 'token', text });
+  it('grows with tokens and is replaced by the turn', () => {
+    let live = fold(fold(emptyLive(), tok('Hel')), tok('lo'));
+    expect(live.stream).toBe('Hello');
+    expect(shownText(live)).toBe('Hello');
+    live = fold(live, { id: '1', kind: 'turn', data: { role: 'assistant', content: 'Hello.' } });
+    expect(live).toMatchObject({ stream: '', text: 'Hello.' });
+    expect(shownText(live)).toBe('Hello.');
+  });
+  it('shows the last whole text again when a tool-only turn ends a step', () => {
+    let live = fold({ ...emptyLive(), text: 'Earlier.' }, tok('x'));
+    live = fold(live, { kind: 'turn', data: { role: 'assistant', content: '' } });
+    expect(shownText(live)).toBe('Earlier.');
+  });
+  it('drops half-written words on reopen and on pause', () => {
+    expect(fold(fold(emptyLive(), tok('half')), { kind: 'reopen' }).stream).toBe('');
+    expect(fold(fold(emptyLive(), tok('half')), { kind: 'pause', data: { reason: 'ProviderError: down' } }).stream).toBe('');
+  });
+  it('ignores a token without text', () => {
+    expect(fold(emptyLive(), { kind: 'token' }).stream).toBe('');
+  });
+});
+
+describe('pauses', () => {
+  it('records a pause until it is resumed', () => {
+    let live = fold(emptyLive(), { id: '1', kind: 'pause', data: { reason: 'ProviderError: down' } });
+    expect(live.paused).toEqual({ reason: 'ProviderError: down', halted: false });
+    live = fold(live, { id: '2', kind: 'resume', data: { reason: 'user' } });
+    expect(live.paused).toBeNull();
+  });
+});
+
+describe('steps run side by side', () => {
+  it('ticks off the step with the same first argument', () => {
+    let live = emptyLive();
+    live = fold(live, { id: '1', kind: 'tool_start', data: { tool: 'files.read_file', arguments: { path: 'a.md' } } });
+    live = fold(live, { id: '2', kind: 'tool_start', data: { tool: 'files.read_file', arguments: { path: 'b.md' } } });
+    live = fold(live, { id: '3', kind: 'tool_call', data: { tool: 'files.read_file', arguments: { path: 'b.md' }, ok: false } });
+    expect(live.steps.map(s => [s.detail, s.done, s.ok])).toEqual([['a.md', false, true], ['b.md', true, false]]);
+  });
+  it('falls back to the first running step of that tool', () => {
+    let live = fold(emptyLive(), { id: '1', kind: 'tool_start', data: { tool: 'shell', arguments: { command: 'ls' } } });
+    live = fold(live, { id: '2', kind: 'tool_call', data: { tool: 'shell', arguments: { command: 'ls -la' }, ok: true } });
+    expect(live.steps).toHaveLength(1);
+    expect(live.steps[0]).toMatchObject({ done: true, detail: 'ls -la' });
+  });
+});
+
+describe('chattable', () => {
+  it('leaves out bots that take no tasks', () => {
+    expect(chattable({})).toBe(true);
+    for (const k of ['narrates', 'tunes_skills', 'tunes_prompts', 'closed', 'studio']) expect(chattable({ [k]: true })).toBe(false);
   });
 });
