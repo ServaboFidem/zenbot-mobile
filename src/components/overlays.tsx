@@ -5,10 +5,11 @@ import { Animated, Linking, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describe } from '@/lib/approvals';
+import { strip } from '@/lib/sessions';
 import { clock } from '@/lib/time';
 import { useTheme } from '@/lib/theme';
 import { useApp } from '@/state/app';
-import { useChat } from '@/state/chat';
+import { ASSISTANT_ID, useChat } from '@/state/chat';
 import { Icon } from './Icon';
 import { Button, Enso, IconButton, Screen, StateIcon, T } from './ui';
 import type { ReactNode } from 'react';
@@ -52,18 +53,18 @@ export function Toast() {
   );
 }
 
-/** Shown above the tab bar while ZenBot replies and the thread is not on screen. */
+/** Shown above the tab bar while any followed task runs: what is going on, and the chat a tap opens. */
 export function WorkingStrip() {
   const t = useTheme();
-  const running = Object.values(useChat().running)[0];
-  if (!running) return null;
-  const waiting = !!running.live.approvalId;
+  const { running, bots } = useChat();
+  const shown = strip(running, id => (id === ASSISTANT_ID ? 'ZenBot' : bots.find(b => b.id === id)?.name ?? id));
+  if (!shown) return null;
   return (
-    <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/thread', params: { bot: running.botId } })}
+    <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/thread', params: { bot: shown.botId } })}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, marginBottom: 6, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, backgroundColor: t.brandTint }}>
       <Ring color={t.brandText} />
       <Text style={{ flex: 1, fontSize: 14, color: t.ink }} numberOfLines={1}>
-        <Text style={{ fontWeight: '600' }}>{waiting ? 'Waiting on your approval' : 'ZenBot is replying'}</Text>
+        <Text style={{ fontWeight: '600' }}>{shown.line}</Text>
         <Text style={{ color: t.muted }}> · Tap to follow along</Text>
       </Text>
       <Icon name="chevron_right" size={16} color={t.ink} />

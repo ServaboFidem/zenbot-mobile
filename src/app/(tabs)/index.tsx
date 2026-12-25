@@ -11,6 +11,7 @@ import { describe } from '@/lib/approvals';
 import { GETTING_BRIEFING } from '@/lib/speech';
 import { readCache, writeCache } from '@/lib/cache';
 import { machineOf } from '@/lib/pairing';
+import type { SessionBrief } from '@/lib/sessions';
 import { ago, longDay } from '@/lib/time';
 import { useTheme } from '@/lib/theme';
 import { useApp, usePending } from '@/state/app';
@@ -19,8 +20,7 @@ import { useSpeech } from '@/state/speech';
 
 interface AgendaEvent { title: string; time: string; all_day: boolean; start: string }
 interface Agenda { date: string; birthdays: string[]; events: AgendaEvent[]; warnings: string[] }
-interface Session { id: string; bot_id: string; task: string; state: string; steps: number; room_id?: string | null }
-interface Home { agenda: Agenda | null; weather: string; sessions: Session[]; morning?: boolean }
+interface Home { agenda: Agenda | null; weather: string; sessions: SessionBrief[]; morning?: boolean }
 
 const ACTIVE = new Set(['running', 'waiting_approval', 'paused']);
 const EVERY_MS = 30_000;
@@ -29,7 +29,7 @@ export default function HomeScreen() {
   const t = useTheme();
   const { pairing, connection, load } = useApp();
   const pending = usePending();
-  const { bots, loadBots } = useChat();
+  const { bots, loadBots, syncSessions } = useChat();
   const speech = useSpeech();
   const [home, setHome] = useState<Home>({ agenda: null, weather: '', sessions: [] });
   const [refreshing, setRefreshing] = useState(false);
@@ -41,14 +41,14 @@ export default function HomeScreen() {
     const [agenda, forecast, sessions, briefings] = await Promise.allSettled([
       load(c => c.request<Agenda>('GET', '/morning/agenda')),
       load(c => c.request<{ summary?: string; status?: string }>('GET', '/morning/forecast')),
-      load(c => c.request<Session[]>('GET', '/sessions')),
+      syncSessions(), // also starts following what it finds; null when the list could not be read
       load(c => c.request<{ briefings?: { kind: string }[] }>('GET', '/briefings')),
     ]);
     setHome(h => {
       const next: Home = {
         agenda: agenda.status === 'fulfilled' ? agenda.value : h.agenda,
         weather: forecast.status === 'fulfilled' ? forecast.value?.summary ?? '' : h.weather,
-        sessions: sessions.status === 'fulfilled' && Array.isArray(sessions.value) ? sessions.value : h.sessions,
+        sessions: (sessions.status === 'fulfilled' && sessions.value) || h.sessions,
         morning: briefings.status === 'fulfilled'
           ? Array.isArray(briefings.value?.briefings) && briefings.value.briefings.some(b => b.kind === 'morning')
           : h.morning,
@@ -56,7 +56,7 @@ export default function HomeScreen() {
       writeCache('home', next);
       return next;
     });
-  }, [load]);
+  }, [load, syncSessions]);
 
   useFocusEffect(useCallback(() => {
     refresh().catch(() => {});
@@ -196,7 +196,7 @@ export default function HomeScreen() {
   );
 }
 
-function taskOf(sessions: Session[], id: string): string {
+function taskOf(sessions: SessionBrief[], id: string): string {
   const task = sessions.find(s => s.id === id)?.task;
   return task ? `${task.length > 60 ? `${task.slice(0, 60)}…` : task} · ` : '';
 }

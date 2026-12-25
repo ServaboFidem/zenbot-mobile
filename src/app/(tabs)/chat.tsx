@@ -1,4 +1,4 @@
-// Chat: ZenBot pinned at the top, then the other bots. Rooms come to the phone in a later version.
+// Chat: ZenBot pinned at the top, then the other bots. Coming into view also follows what runs on the computer.
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -12,13 +12,13 @@ import { ASSISTANT_ID, chattable, useChat } from '@/state/chat';
 
 export default function ChatList() {
   const t = useTheme();
-  const { bots, loadBots, conversations, open } = useChat();
+  const { bots, loadBots, conversations, open, syncSessions } = useChat();
   const pending = usePending();
   const [refreshing, setRefreshing] = useState(false);
 
   const refresh = useCallback(async () => {
-    await Promise.allSettled([loadBots(), open(ASSISTANT_ID)]);
-  }, [loadBots, open]);
+    await Promise.allSettled([loadBots(), open(ASSISTANT_ID), syncSessions()]);
+  }, [loadBots, open, syncSessions]);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
   const zen = conversations[ASSISTANT_ID];

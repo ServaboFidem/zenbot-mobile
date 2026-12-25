@@ -290,6 +290,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const wrapUp = useCallback(async (sessionId: string) => { await act(sessionId, 'wrap-up'); }, [act]);
   const retry = useCallback(async (sessionId: string) => !!(await act<{ resumed?: boolean }>(sessionId, 'retry')).resumed, [act]);
 
+  const clearError = useCallback(() => setError(''), []);
+
   const onReplyFinished = useCallback((fn: ReplyListener) => {
     const set = replyListeners.current;
     set.add(fn);
@@ -299,7 +301,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{
       bots, conversations, running, runningFor: botId => newestFor(running, botId), sending, error, notice, loadBots, open, send,
-      syncSessions, stop, resume, retry, wrapUp, clearError: () => setError(''), onReplyFinished,
+      syncSessions, stop, resume, retry, wrapUp, clearError, onReplyFinished,
     }}>
       {children}
     </Ctx.Provider>
