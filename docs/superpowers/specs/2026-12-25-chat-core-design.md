@@ -100,11 +100,12 @@ pure helper (`src/lib/batch.ts`) tested with fake timers.
 ### 2. Following every running task
 
 `ChatProvider` keeps `running: Record<sessionId, Running>` in place of the single `running`, and one stream per
-entry. `Running` is `{ sessionId, botId, text, live, startedHere }`.
+entry. `Running` is `{ sessionId, botId, text, live, startedAt }`. The provider also keeps the ids of the sessions this
+phone sent, however they came to be followed (a list can name one before its own POST answers).
 
 A session starts being followed in two ways:
 
-- **Sent from this phone** (`startTask`): as now, with `startedHere: true`.
+- **Sent from this phone** (`startTask`): as now, and its id is kept as sent from here.
 - **Found on the computer** (`syncSessions`): reads `GET /sessions` and follows each session that
   - is active (`running`, `waiting_approval` or `paused`),
   - has no `room_id`,
@@ -112,7 +113,7 @@ A session starts being followed in two ways:
   - belongs to a bot the phone offers a chat with (`chattable`: not a studio or closed bot),
   - is not followed yet and has not ended while this read was on its way,
 
-  with `startedHere: false` and `text` from the session's `task`. A session's bot is `conversation_owner` when it
+  with `text` from the session's `task`, and reads its bot's conversation again. A session's bot is `conversation_owner` when it
   has one, else `bot_id`, so a task ZenBot's chat handed to a helper still shows in ZenBot's chat.
 
 A session joined part-way through a step shows that step's words from where the phone joined, as the desktop does;
@@ -124,13 +125,15 @@ while a thread is on screen. The timer is the phone's own: the desktop has none,
 Without it a task started on the computer would not show on an open thread until the owner left and came back.
 
 When a session ends (`end`, or the stream gives up), its bot's conversation is read again and the entry is removed,
-as now. `onReplyFinished` passes the entry's own `startedHere`, so speech is unchanged.
+as now. `onReplyFinished` says whether the session is one this phone sent, from the ids the provider keeps, so speech
+is unchanged.
 
 If a stream gives up because the computer cannot be reached, the entry is removed and the existing "Lost touch"
 line shows. The next `syncSessions` that reaches the computer follows the session again if it is still going. The
 same path covers coming back from the background, where Android has cut the connection.
 
-The thread shows the newest followed session of its bot. Stop acts on that session, not on "the" running one.
+Each exchange in the thread shows its own session's live state while that is followed. Stop in the composer acts on the
+bot's newest followed session, not on "the" running one.
 
 `ChatValue` changes: `running` becomes the map; `runningFor(botId): Running | null` and `syncSessions()` are added;
 `stop(sessionId)`, and `resume`, `retry`, `wrapUp` (section 3) take a session id.

@@ -60,9 +60,11 @@ export interface StreamOptions {
 }
 
 /**
- * Follows a session until its `end` event. Returns a stop function. A dropped connection, or a 5xx, is tried again after
- * `retryMs` (the harness replays, so events already seen are skipped); after `maxRetries` in a row it gives up and
- * reports `{kind: 'error'}` with `data.reason: 'unreachable'`. Each time a connection after the first opens, it
+ * Follows a session until its `end` event. Returns a stop function. A dropped connection, a 5xx, or a 400 that is not
+ * the harness's JSON (the host check, while the computer's Tailscale serve is off) is tried again after `retryMs` (the
+ * harness replays, so events already seen are skipped); after `maxRetries` in a row it gives up and reports
+ * `{kind: 'error'}` with `data.reason: 'unreachable'`. Any other 4xx ends it at once, with `data.reason` `signed_out` or
+ * `refused`. Each time a connection after the first opens, it
  * reports `{kind: 'reopen'}` before that connection's events.
  */
 export function followSession(client: Client, sessionId: string, opts: StreamOptions): () => void {
