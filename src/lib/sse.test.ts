@@ -51,6 +51,36 @@ describe('followSession', () => {
     expect(onSignedOut).toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  const good = () => ({ ok: true, status: 200, text: async () => '', body: streamOf(['data: {"kind":"end","state":"done"}\n\n']) });
+  const refusing = (status: number) => ({ ok: false, status, text: async () => '{"detail":"No."}', body: null });
+  it('retries a 5xx like a dropped connection', async () => {
+    const fetch = jest.fn<Promise<any>, any[]>(async () => good()).mockResolvedValueOnce(refusing(503));
+    const seen: LedgerEvent[] = [];
+    await new Promise<void>(resolve => followSession(client, 's1', { fetch, retryMs: 1, onEvent: e => { seen.push(e); if (e.kind === 'end' || e.kind === 'error') resolve(); } }));
+    expect(seen).toEqual([{ kind: 'end', state: 'done' }]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('gives up as unreachable when the 5xx goes on', async () => {
+    const fetch = jest.fn(async () => refusing(500));
+    const e = await new Promise<LedgerEvent>(resolve => followSession(client, 's1', { fetch, retryMs: 1, maxRetries: 2, onEvent: resolve }));
+    expect(e.data).toEqual({ reason: 'unreachable' });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it('reports a 404 as refused, once, and does not retry', async () => {
+    const fetch = jest.fn(async () => refusing(404));
+    const seen: LedgerEvent[] = [];
+    followSession(client, 's1', { fetch, retryMs: 1, onEvent: e => { seen.push(e); } });
+    await new Promise(r => setTimeout(r, 30));
+    expect(seen).toEqual([{ kind: 'error', data: { reason: 'refused', message: 'No.' } }]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('does not report reopen when the first connection to open follows a failed one', async () => {
+    const fetch = jest.fn<Promise<any>, any[]>(async () => good()).mockRejectedValueOnce(new TypeError('down'));
+    const seen: LedgerEvent[] = [];
+    await new Promise<void>(resolve => followSession(client, 's1', { fetch, retryMs: 1, onEvent: e => { seen.push(e); if (e.kind === 'end') resolve(); } }));
+    expect(seen.map(e => e.kind)).toEqual(['end']);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it('gives up after repeated failures', async () => {
     const fetch = jest.fn(async () => { throw new TypeError('down'); });
     const e = await new Promise<LedgerEvent>(resolve => followSession(client, 's1', { fetch, retryMs: 1, maxRetries: 2, onEvent: resolve }));

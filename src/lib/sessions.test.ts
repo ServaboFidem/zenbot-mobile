@@ -1,5 +1,5 @@
 import { emptyLive } from './chat';
-import { apply, begin, finish, fromSession, ownerOf, pauseActions, runningFor, settle, started, strip, toFollow, type SessionBrief } from './sessions';
+import { apply, begin, claim, finish, fromSession, oneAtATime, ownerOf, pauseActions, runningFor, settle, started, strip, toFollow, type SessionBrief } from './sessions';
 
 const s = (over: Partial<SessionBrief>): SessionBrief => ({ id: 's1', bot_id: 'researcher', task: 'Find it', state: 'running', steps: 0, conversation_id: 'c1', ...over });
 const name = (id: string) => ({ 'personal-assistant': 'ZenBot', researcher: 'Researcher', writer: 'Writer' }[id] ?? id);
@@ -49,16 +49,66 @@ describe('the map', () => {
     expect(apply(map, 's1', [{ kind: 'token', text: 'late' }])).toBe(map);
     expect(settle(map, [s({ state: 'paused', halted: true })])).toBe(map);
   });
-  it("takes a pause's reason and halted from the list, and only a pause", () => {
+  it('marks a followed session as started here, once', () => {
+    const map = begin({}, fromSession(s({}), 1));
+    const claimed = claim(map, 's1');
+    expect(claimed.s1).toEqual({ ...map.s1, startedHere: true });
+    expect(claim(claimed, 's1')).toBe(claimed);
+    expect(claim(map, 'other')).toBe(map);
+  });
+  it('takes a pause from the list, its reason and halted included', () => {
     let map = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [{ kind: 'pause', data: { reason: 'x' } }]);
     map = settle(map, [s({ state: 'paused', pause_reason: 'Going in circles.', halted: true })]);
     expect(map.s1.live.paused).toEqual({ reason: 'Going in circles.', halted: true });
-    expect(settle(map, [s({ state: 'running' })])).toBe(map);   // the resume event clears a pause, not the list
+    expect(settle(map, [s({ state: 'paused', pause_reason: 'Going in circles.', halted: true })])).toBe(map);
+  });
+  it('clears a pause the list no longer shows', () => {
+    const map = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [{ kind: 'pause', data: { reason: 'x' } }]);
+    const running = settle(map, [s({ state: 'running' })]);
+    expect(running.s1.live.paused).toBeNull();
+    expect(settle(running, [s({ state: 'running' })])).toBe(running);
+    expect(settle(map, [s({ state: 'waiting_approval' })]).s1.live.paused).toBeNull();
+  });
+  it('leaves a session the list does not name', () => {
+    const map = apply(begin({}, started('s1', 'researcher', 'a', 1)), 's1', [{ kind: 'pause', data: { reason: 'x' } }]);
+    expect(settle(map, [s({ id: 's2', state: 'running' })])).toBe(map);
+    expect(settle(map, [])).toBe(map);
   });
   it("answers a bot's newest session", () => {
     const map = begin(begin({}, started('s1', 'researcher', 'a', 1)), fromSession(s({ id: 's2', created_at: '2026-12-25T10:00:00Z' }), 2));
     expect(runningFor(map, 'researcher')?.sessionId).toBe('s2');
     expect(runningFor(map, 'writer')).toBeNull();
+  });
+});
+
+describe('reading one at a time', () => {
+  it('runs one more read, shared, for every call made while one is in flight', async () => {
+    const answers: ((v: string) => void)[] = [];
+    const read = jest.fn(() => new Promise<string>(resolve => { answers.push(resolve); }));
+    const run = oneAtATime<string>();
+    const first = run(read);
+    const second = run(read);
+    const third = run(read);
+    expect(read).toHaveBeenCalledTimes(1);
+    answers[0]('old');
+    expect(await first).toBe('old');
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(2);
+    const fourth = run(read); // asked while the second read is in flight: that needs a third
+    answers[1]('new');
+    expect(await Promise.all([second, third])).toEqual(['new', 'new']);
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(3);
+    answers[2]('newest');
+    expect(await fourth).toBe('newest');
+  });
+  it('reads again after a read that failed', async () => {
+    const run = oneAtATime<string>();
+    const failed = run(async () => { throw new Error('down'); });
+    const next = run(async () => 'ok');
+    await expect(failed).rejects.toThrow('down');
+    expect(await next).toBe('ok');
+    expect(await run(async () => 'again')).toBe('again');
   });
 });
 

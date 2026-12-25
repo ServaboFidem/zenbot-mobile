@@ -66,6 +66,12 @@ export function begin(map: RunMap, r: Running): RunMap {
   return map[r.sessionId] ? map : { ...map, [r.sessionId]: r };
 }
 
+/** Marks a followed session as sent from this phone: a list can name it before its own POST answers. */
+export function claim(map: RunMap, sessionId: string): RunMap {
+  const r = map[sessionId];
+  return !r || r.startedHere ? map : { ...map, [sessionId]: { ...r, startedHere: true } };
+}
+
 const withLive = (map: RunMap, r: Running, live: Live): RunMap => (live === r.live ? map : { ...map, [r.sessionId]: { ...r, live } });
 
 export function apply(map: RunMap, sessionId: string, events: LedgerEvent[]): RunMap {
@@ -73,15 +79,34 @@ export function apply(map: RunMap, sessionId: string, events: LedgerEvent[]): Ru
   return r ? withLive(map, r, events.reduce(fold, r.live)) : map;
 }
 
-/** A pause's event says neither the listed reason nor whether the supervisor halted it; the list does. */
+/** The list settles whether a followed session is paused, both ways: a pause's event says neither the listed reason nor
+ *  whether the supervisor halted it. A session the list does not name is left alone. */
 export function settle(map: RunMap, sessions: SessionBrief[]): RunMap {
   return sessions.reduce((next, s) => {
     const r = next[s.id];
-    if (!r || s.state !== 'paused') return next;
-    const paused = pauseOf(s);
-    if (r.live.paused?.reason === paused.reason && r.live.paused.halted === paused.halted) return next;
+    if (!r) return next;
+    const paused = s.state === 'paused' ? pauseOf(s) : null;
+    if (r.live.paused?.reason === paused?.reason && r.live.paused?.halted === paused?.halted) return next;
     return withLive(next, r, { ...r.live, paused });
   }, map);
+}
+
+/** Runs reads one at a time, so an older answer never lands after a newer one. A call made while a read is in flight
+ *  gets the answer of one more read, begun when that one finishes and shared by every such call. */
+export function oneAtATime<T>(): (read: () => Promise<T>) => Promise<T> {
+  let current: Promise<T> | null = null;
+  let next: Promise<T> | null = null;
+  return read => {
+    if (next) return next;
+    const start = () => {
+      next = null;
+      current = read().finally(() => { current = null; });
+      return current;
+    };
+    if (!current) return start();
+    next = current.then(start, start);
+    return next;
+  };
 }
 
 export function finish(map: RunMap, sessionId: string): RunMap {

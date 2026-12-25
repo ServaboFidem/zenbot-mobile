@@ -60,7 +60,7 @@ export interface StreamOptions {
 }
 
 /**
- * Follows a session until its `end` event. Returns a stop function. A dropped connection is opened again after
+ * Follows a session until its `end` event. Returns a stop function. A dropped connection, or a 5xx, is tried again after
  * `retryMs` (the harness replays, so events already seen are skipped); after `maxRetries` in a row it gives up and
  * reports `{kind: 'error'}` with `data.reason: 'unreachable'`. Each time a connection after the first opens, it
  * reports `{kind: 'reopen'}` before that connection's events.
@@ -107,7 +107,8 @@ export function followSession(client: Client, sessionId: string, opts: StreamOpt
         // the body ended without `end`: the connection dropped; open it again
       } catch (err) {
         if (ctrl.signal.aborted) return;
-        if (err instanceof SignedOut || err instanceof HttpError) {
+        // a 5xx is the computer (or Tailscale serve in front of it) out of order for now, not a refusal
+        if (err instanceof SignedOut || (err instanceof HttpError && err.status < 500)) {
           opts.onEvent({ kind: 'error', data: { reason: err instanceof SignedOut ? 'signed_out' : 'refused', message: err.message } });
           return;
         }

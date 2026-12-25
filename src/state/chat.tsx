@@ -12,7 +12,8 @@ import { chattable, type Conversation } from '@/lib/chat';
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
 import {
-  apply, begin, finish, fromSession, runningFor as newestFor, settle, started, toFollow, type RunMap, type Running, type SessionBrief,
+  apply, begin, claim, finish, fromSession, oneAtATime, runningFor as newestFor, settle, started, toFollow,
+  type RunMap, type Running, type SessionBrief,
 } from '@/lib/sessions';
 import { followSession, type LedgerEvent } from '@/lib/sse';
 import { useApp } from './app';
@@ -53,7 +54,8 @@ interface ChatValue {
   open(botId: string): Promise<Conversation | null>;
   send(botId: string, text: string, opts?: { newTopic?: boolean; answersTo?: string }): Promise<void>;
   /** Reads the computer's sessions and follows the ones not followed yet. Answers the list, or null when it could not
-   *  be read; it never throws, and its identity changes only with the pairing. */
+   *  be read. Reads never overlap: a call made during one gets the answer of the next. It never throws, and its
+   *  identity changes only with the pairing. */
   syncSessions(): Promise<SessionBrief[] | null>;
   // The session actions throw, for the caller to show; after a 409 the sessions are read again.
   stop(sessionId: string): Promise<void>;
@@ -91,6 +93,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const runningNow = useRef<RunMap>({});
   const streams = useRef(new Map<string, Stream>());
   const ended = useRef(new Set<string>()); // sessions that are over: a list read before they ended must not bring them back
+  const sentHere = useRef(new Set<string>()); // sessions this phone started, however they came to be followed
+  const [oneRead] = useState(() => oneAtATime<SessionBrief[] | null>());
   const unmounted = useRef(false);
   const replyListeners = useRef(new Set<ReplyListener>());
 
@@ -161,7 +165,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       open(botId)
         .then(record => {
           const x = record?.exchanges.find(ex => ex.session_id === sessionId);
-          if (x) for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, r.startedHere);
+          if (x) for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, sentHere.current.has(sessionId));
         })
         .catch(() => {})
         .finally(() => updateRunning(m => finish(m, sessionId)));
@@ -176,25 +180,31 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         if (e.kind === 'token') return;
         batch.now();
         if (e.kind === 'approval_request') refreshApprovals().catch(() => {});
-        if (e.kind === 'pause') later.current.sync(); // the list says whether the supervisor halted it
+        // the list says whether the supervisor halted it, and settles a pause read before this event
+        if (e.kind === 'pause' || e.kind === 'resume') later.current.sync();
         if (e.kind === 'end' || (e.kind === 'error' && e.data?.reason)) end(e.data?.reason);
       },
     });
   }, [client, open, refreshApprovals, updateRunning]);
 
-  const syncSessions = useCallback(async (): Promise<SessionBrief[] | null> => {
+  const readSessions = useCallback(async (): Promise<SessionBrief[] | null> => {
     try {
       const known = botsNow.current.length ? botsNow.current : await loadBots();
       const list = await load(c => c.request<SessionBrief[]>('GET', '/sessions'));
       if (!Array.isArray(list)) return null;
       updateRunning(m => settle(m, list));
       const canShow = (id: string) => known.some(b => b.id === id && chattable(b));
-      for (const s of toFollow(list, runningNow.current, canShow, ended.current)) follow(fromSession(s, Date.now()));
+      for (const s of toFollow(list, runningNow.current, canShow, ended.current)) {
+        follow(fromSession(s, Date.now()));
+        if (sentHere.current.has(s.id)) updateRunning(m => claim(m, s.id));
+      }
       return list;
     } catch {
       return null; // the connection bar already says the computer cannot be reached
     }
   }, [load, loadBots, follow, updateRunning]);
+
+  const syncSessions = useCallback(() => oneRead(readSessions), [oneRead, readSessions]);
 
   useEffect(() => {
     later.current = { signedOut, sync: syncSessions };
@@ -207,9 +217,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const startTask = useCallback(async (botId: string, task: string, extra: Record<string, unknown> = {}) => {
     const r = await load(c => c.request<{ session_id: string }>('POST', `/bots/${encodeURIComponent(botId)}/tasks`, { task, ...extra }));
+    sentHere.current.add(r.session_id);
+    updateRunning(m => claim(m, r.session_id)); // a sync may have found it first
     follow(started(r.session_id, botId, task, Date.now()));
     open(botId).catch(() => {}); // shows the user's message, pending, at once
-  }, [load, follow, open]);
+  }, [load, follow, open, updateRunning]);
 
   const send = useCallback(async (botId: string, text: string, opts: { newTopic?: boolean; answersTo?: string } = {}) => {
     const task = text.trim();
