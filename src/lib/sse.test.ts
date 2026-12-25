@@ -32,9 +32,16 @@ describe('followSession', () => {
     const fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => '', body: streamOf(bodies[n++]) }));
     const seen: LedgerEvent[] = [];
     await new Promise<void>(resolve => followSession(client, 's1', { fetch, retryMs: 1, onEvent: e => { seen.push(e); if (e.kind === 'end') resolve(); } }));
-    expect(seen.map(e => e.kind)).toEqual(['turn', 'tool_start', 'end']);
+    expect(seen.map(e => e.kind)).toEqual(['turn', 'reopen', 'tool_start', 'end']);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect((fetch.mock.calls[0] as any)[1].headers.Authorization).toBe('Bearer ozp_x');
+  });
+  it('passes every token on and does not report reopen for the first connection', async () => {
+    const body = ['data: {"kind":"token","text":"a"}\n\ndata: {"kind":"token","text":"a"}\n\ndata: {"kind":"end","state":"done"}\n\n'];
+    const fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => '', body: streamOf(body) }));
+    const seen: LedgerEvent[] = [];
+    await new Promise<void>(resolve => followSession(client, 's1', { fetch, retryMs: 1, onEvent: e => { seen.push(e); if (e.kind === 'end') resolve(); } }));
+    expect(seen.map(e => e.kind)).toEqual(['token', 'token', 'end']);
   });
   it('reports signed out and does not retry', async () => {
     const onSignedOut = jest.fn();

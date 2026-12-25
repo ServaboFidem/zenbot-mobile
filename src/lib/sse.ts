@@ -1,6 +1,7 @@
 // Reading a session's server-sent events with fetch, since EventSource cannot send the credential.
 // The harness writes `data: <json>\n\n` and replays the session's events from the start on every connection,
-// so a reconnect dedupes by event id. A stream ends after the `end` event.
+// so a reconnect dedupes by event id. `token` events are never replayed, so a reconnect loses the step being
+// written; a `reopen` event says so. A stream ends after the `end` event.
 
 import { HttpError, SignedOut, Unreachable, detailOf, isSignInRequired, type Client } from './http';
 
@@ -61,13 +62,15 @@ export interface StreamOptions {
 /**
  * Follows a session until its `end` event. Returns a stop function. A dropped connection is opened again after
  * `retryMs` (the harness replays, so events already seen are skipped); after `maxRetries` in a row it gives up and
- * reports `{kind: 'error'}` with `data.reason: 'unreachable'`.
+ * reports `{kind: 'error'}` with `data.reason: 'unreachable'`. Each time a connection after the first opens, it
+ * reports `{kind: 'reopen'}` before that connection's events.
  */
 export function followSession(client: Client, sessionId: string, opts: StreamOptions): () => void {
   const ctrl = new AbortController();
   const seen = new Set<string>();
   const { retryMs = 2000, maxRetries = 5 } = opts;
   let tries = 0;
+  let opened = 0;
 
   const run = async () => {
     while (!ctrl.signal.aborted) {
@@ -83,6 +86,8 @@ export function followSession(client: Client, sessionId: string, opts: StreamOpt
           throw new HttpError(res.status, detailOf(body));
         }
         if (!res.body) throw new Unreachable();
+        if (opened > 0) opts.onEvent({ kind: 'reopen' });
+        opened++;
         const reader = res.body.getReader();
         const parser = new SseParser();
         const decoder = new TextDecoder();
