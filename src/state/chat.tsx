@@ -1,14 +1,20 @@
-// Chat: each bot's current conversation and the one reply being made. The live session lives here, not in the
-// thread screen, so leaving the thread keeps following it (the working strip shows it) and coming back shows it.
+// Chat: each bot's current conversation and every reply being made, started here or on the computer. The live sessions
+// live here, not in the thread screen, so leaving a thread keeps following them (the working strip shows them) and
+// coming back shows them. What to follow and what to show is decided in src/lib/sessions.ts.
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { fetch as streamFetch } from 'expo/fetch';
 import { router } from 'expo-router';
 
-import { emptyLive, fold, type Conversation, type Live } from '@/lib/chat';
+import { makeBatcher } from '@/lib/batch';
+import { chattable, type Conversation } from '@/lib/chat';
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
-import { followSession } from '@/lib/sse';
+import {
+  apply, begin, finish, fromSession, runningFor as newestFor, settle, started, toFollow, type RunMap, type Running, type SessionBrief,
+} from '@/lib/sessions';
+import { followSession, type LedgerEvent } from '@/lib/sse';
 import { useApp } from './app';
 
 export const ASSISTANT_ID = 'personal-assistant';
@@ -28,27 +34,37 @@ export interface Bot {
 
 export { chattable } from '@/lib/chat';
 
-interface Running {
-  sessionId: string;
-  botId: string;
-  text: string; // what the user sent, for Retry
-  live: Live;
+/** One session's open stream, and the events gathered from it until the screen is next redrawn. */
+interface Stream {
+  stop(): void;
+  batch: ReturnType<typeof makeBatcher<LedgerEvent>>;
 }
 
 interface ChatValue {
   bots: Bot[];
   conversations: Record<string, Conversation | null>;
-  running: Running | null;
+  running: RunMap;
+  /** The newest session followed in a bot's chat. */
+  runningFor(botId: string): Running | null;
   sending: string | null; // the bot a send is on its way to
   error: string;
-  loadBots(): Promise<void>;
+  /** Answers the list it read. */
+  loadBots(): Promise<Bot[]>;
   open(botId: string): Promise<Conversation | null>;
   send(botId: string, text: string, opts?: { newTopic?: boolean; answersTo?: string }): Promise<void>;
-  stop(): Promise<void>;
+  /** Reads the computer's sessions and follows the ones not followed yet. Answers the list, or null when it could not
+   *  be read; it never throws, and its identity changes only with the pairing. */
+  syncSessions(): Promise<SessionBrief[] | null>;
+  // The session actions throw, for the caller to show; after a 409 the sessions are read again.
+  stop(sessionId: string): Promise<void>;
+  resume(sessionId: string): Promise<void>;
+  /** Answers whether the session resumed. */
+  retry(sessionId: string): Promise<boolean>;
+  wrapUp(sessionId: string): Promise<void>;
   clearError(): void;
   notice: string;
-  /** Called when a reply this app started (a followed session) has ended and its conversation is read again:
-   *  the bot, its reply, the exchange's outcome, and that it was sent from this phone. Answers an unsubscribe. */
+  /** Called when a followed session has ended and its conversation is read again: the bot, its reply, the exchange's
+   *  outcome, and whether it was sent from this phone. Answers an unsubscribe. */
   onReplyFinished(fn: ReplyListener): () => void;
 }
 
@@ -66,23 +82,49 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const { client, load, refreshApprovals, signedOut } = useApp();
   const [bots, setBots] = useState<Bot[]>([]);
   const [conversations, setConversations] = useState<Record<string, Conversation | null>>({});
-  const [running, setRunning] = useState<Running | null>(null);
+  const [running, setRunning] = useState<RunMap>({});
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const stopStream = useRef<(() => void) | null>(null);
+  // `bots` and `running` as last set, for syncSessions to read without being made again on every token
+  const botsNow = useRef<Bot[]>([]);
+  const runningNow = useRef<RunMap>({});
+  const streams = useRef(new Map<string, Stream>());
+  const ended = useRef(new Set<string>()); // sessions that are over: a list read before they ended must not bring them back
+  const unmounted = useRef(false);
   const replyListeners = useRef(new Set<ReplyListener>());
 
-  useEffect(() => () => stopStream.current?.(), []);
+  const keepBots = useCallback((list: Bot[]) => {
+    botsNow.current = list;
+    setBots(list);
+  }, []);
+
+  const updateRunning = useCallback((change: (m: RunMap) => RunMap) => {
+    runningNow.current = change(runningNow.current);
+    setRunning(runningNow.current);
+  }, []);
+
+  useEffect(() => {
+    const open = streams.current;
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      for (const s of open.values()) { s.stop(); s.batch.cancel(); }
+      open.clear();
+    };
+  }, []);
 
   const loadBots = useCallback(async () => {
     const list = await load(c => c.request<Bot[]>('GET', '/bots'));
-    if (Array.isArray(list)) { setBots(list); writeCache('bots', list); }
-  }, [load]);
+    if (!Array.isArray(list)) return botsNow.current;
+    keepBots(list);
+    writeCache('bots', list);
+    return list;
+  }, [load, keepBots]);
 
   useEffect(() => {
-    readCache<Bot[]>('bots').then(c => c && setBots(b => (b.length ? b : c.value)));
-  }, []);
+    readCache<Bot[]>('bots').then(c => { if (c && !botsNow.current.length) keepBots(c.value); });
+  }, [keepBots]);
 
   const open = useCallback(async (botId: string): Promise<Conversation | null> => {
     const cached = await readCache<Conversation | null>(`conversation.${botId}`);
@@ -96,36 +138,76 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return record;
   }, [load]);
 
-  const follow = useCallback((botId: string, sessionId: string, text: string) => {
-    if (!client) return;
-    stopStream.current?.();
-    setRunning({ sessionId, botId, text, live: emptyLive() });
-    stopStream.current = followSession(client, sessionId, {
+  // What a stream calls later. `signedOut` is made again on every render of the app's provider, and following and
+  // syncing call each other: through a ref, neither makes `follow` (and so `syncSessions`) anew.
+  const later = useRef<{ signedOut(): void; sync(): void }>({ signedOut: () => {}, sync: () => {} });
+
+  const follow = useCallback((r: Running) => {
+    const { sessionId, botId } = r;
+    // an answer that arrives after unmount must not open a stream nobody would close
+    if (!client || unmounted.current || streams.current.has(sessionId) || ended.current.has(sessionId)) return;
+    const batch = makeBatcher<LedgerEvent>(events => updateRunning(m => apply(m, sessionId, events)));
+    const stream: Stream = { stop: () => {}, batch };
+    streams.current.set(sessionId, stream); // before it opens, so two calls in a row open one
+    updateRunning(m => begin(m, r));
+
+    const end = (reason: unknown) => {
+      stream.stop();
+      streams.current.delete(sessionId);
+      // out of reach is not over: the next syncSessions follows it again
+      if (reason === 'unreachable') setError("Lost touch with ZenBot while it was replying. The reply shows here once it can be reached.");
+      else ended.current.add(sessionId);
+      // read the conversation again, which now holds the reply
+      open(botId)
+        .then(record => {
+          const x = record?.exchanges.find(ex => ex.session_id === sessionId);
+          if (x) for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, r.startedHere);
+        })
+        .catch(() => {})
+        .finally(() => updateRunning(m => finish(m, sessionId)));
+    };
+
+    stream.stop = followSession(client, sessionId, {
       fetch: streamFetch as any,
-      onSignedOut: () => { signedOut(); },
+      onSignedOut: () => later.current.signedOut(),
       onEvent: e => {
-        setRunning(r => (r && r.sessionId === sessionId ? { ...r, live: fold(r.live, e) } : r));
+        if (streams.current.get(sessionId) !== stream) return; // ended or unmounted: nothing more counts
+        batch.add(e);
+        if (e.kind === 'token') return;
+        batch.now();
         if (e.kind === 'approval_request') refreshApprovals().catch(() => {});
-        if (e.kind === 'end' || (e.kind === 'error' && e.data?.reason)) {
-          // the stream is over: read the conversation again, which now holds the reply
-          stopStream.current = null;
-          if (e.kind === 'error' && e.data?.reason === 'unreachable') setError("Lost touch with ZenBot while it was replying. The reply shows here once it can be reached.");
-          // only startTask follows a session, so every reply that ends here was sent from this phone
-          open(botId)
-            .then(record => {
-              const x = record?.exchanges.find(ex => ex.session_id === sessionId);
-              if (x) for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, true);
-            })
-            .catch(() => {})
-            .finally(() => setRunning(r => (r && r.sessionId === sessionId ? null : r)));
-        }
+        if (e.kind === 'pause') later.current.sync(); // the list says whether the supervisor halted it
+        if (e.kind === 'end' || (e.kind === 'error' && e.data?.reason)) end(e.data?.reason);
       },
     });
-  }, [client, open, refreshApprovals, signedOut]);
+  }, [client, open, refreshApprovals, updateRunning]);
+
+  const syncSessions = useCallback(async (): Promise<SessionBrief[] | null> => {
+    try {
+      const known = botsNow.current.length ? botsNow.current : await loadBots();
+      const list = await load(c => c.request<SessionBrief[]>('GET', '/sessions'));
+      if (!Array.isArray(list)) return null;
+      updateRunning(m => settle(m, list));
+      const canShow = (id: string) => known.some(b => b.id === id && chattable(b));
+      for (const s of toFollow(list, runningNow.current, canShow, ended.current)) follow(fromSession(s, Date.now()));
+      return list;
+    } catch {
+      return null; // the connection bar already says the computer cannot be reached
+    }
+  }, [load, loadBots, follow, updateRunning]);
+
+  useEffect(() => {
+    later.current = { signedOut, sync: syncSessions };
+  }, [signedOut, syncSessions]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') syncSessions(); });
+    return () => sub.remove();
+  }, [syncSessions]);
 
   const startTask = useCallback(async (botId: string, task: string, extra: Record<string, unknown> = {}) => {
     const r = await load(c => c.request<{ session_id: string }>('POST', `/bots/${encodeURIComponent(botId)}/tasks`, { task, ...extra }));
-    follow(botId, r.session_id, task);
+    follow(started(r.session_id, botId, task, Date.now()));
     open(botId).catch(() => {}); // shows the user's message, pending, at once
   }, [load, follow, open]);
 
@@ -164,10 +246,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [sending, load, open, startTask]);
 
-  const stop = useCallback(async () => {
-    if (!running) return;
-    await load(c => c.request('POST', `/sessions/${encodeURIComponent(running.sessionId)}/stop`, {}));
-  }, [running, load]);
+  const act = useCallback(async <T,>(sessionId: string, action: string): Promise<T> => {
+    try {
+      return await load(c => c.request<T>('POST', `/sessions/${encodeURIComponent(sessionId)}/${action}`, {}));
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 409) syncSessions(); // not in the state shown: read what it is in
+      throw e;
+    }
+  }, [load, syncSessions]);
+
+  const stop = useCallback(async (sessionId: string) => { await act(sessionId, 'stop'); }, [act]);
+  const resume = useCallback(async (sessionId: string) => { await act(sessionId, 'resume'); }, [act]);
+  const wrapUp = useCallback(async (sessionId: string) => { await act(sessionId, 'wrap-up'); }, [act]);
+  const retry = useCallback(async (sessionId: string) => !!(await act<{ resumed?: boolean }>(sessionId, 'retry')).resumed, [act]);
 
   const onReplyFinished = useCallback((fn: ReplyListener) => {
     const set = replyListeners.current;
@@ -176,7 +267,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <Ctx.Provider value={{ bots, conversations, running, sending, error, notice, loadBots, open, send, stop, clearError: () => setError(''), onReplyFinished }}>
+    <Ctx.Provider value={{
+      bots, conversations, running, runningFor: botId => newestFor(running, botId), sending, error, notice, loadBots, open, send,
+      syncSessions, stop, resume, retry, wrapUp, clearError: () => setError(''), onReplyFinished,
+    }}>
       {children}
     </Ctx.Provider>
   );

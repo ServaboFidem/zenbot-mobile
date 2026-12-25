@@ -55,7 +55,7 @@ export function Toast() {
 /** Shown above the tab bar while ZenBot replies and the thread is not on screen. */
 export function WorkingStrip() {
   const t = useTheme();
-  const { running } = useChat();
+  const running = Object.values(useChat().running)[0];
   if (!running) return null;
   const waiting = !!running.live.approvalId;
   return (

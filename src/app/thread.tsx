@@ -25,7 +25,7 @@ export default function Thread() {
   const { bot: param } = useLocalSearchParams<{ bot?: string }>();
   const botId = param || ASSISTANT_ID;
   const zen = botId === ASSISTANT_ID;
-  const { bots, conversations, running, sending, error, notice, open, send, stop, clearError, loadBots } = useChat();
+  const { bots, conversations, runningFor, sending, error, notice, open, send, stop, clearError, loadBots } = useChat();
   const { client, approvals, connection, showToast } = useApp();
   const speech = useSpeech();
   const { setViewingBot, stop: stopSpeech } = speech;
@@ -37,7 +37,7 @@ export default function Thread() {
   const bot = bots.find(b => b.id === botId);
   const name = zen ? 'ZenBot' : bot?.name ?? botId;
   const conv = conversations[botId] ?? null;
-  const live = running?.botId === botId ? running : null;
+  const live = runningFor(botId);
   const exchanges = (conv?.exchanges ?? []).filter(x => x.outcome !== 'edit');
 
   useFocusEffect(useCallback(() => {
@@ -137,7 +137,7 @@ export default function Thread() {
               style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }}
             />
             {live ? (
-              <IconButton name="stop_filled" label="Stop" onPress={() => stop().catch(() => {})} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
+              <IconButton name="stop_filled" label="Stop" onPress={() => stop(live.sessionId).catch(() => {})} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
             ) : (
               <IconButton name="send_filled" label="Send" color={draft.trim() ? t.onFill : t.muted}
                 onPress={() => { if (draft.trim() && !sending && connection !== 'unreachable') submit(draft); }}
