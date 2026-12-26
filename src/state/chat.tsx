@@ -536,7 +536,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           await open(botId).catch(() => {});
           // the room the message went to opens, as on the desktop; the thread keeps a line saying where it went
           if (routed.room_id) router.push({ pathname: '/rooms/[id]', params: { id: routed.room_id } });
-          else setNotice(botId, 'ZenBot handed this to a room. Find it under More › Rooms.');
+          else setNotice(botId, 'ZenBot handed this to a room. Find it under Chat › Rooms.');
           return;
         }
         if (routed.outcome === 'studio' && routed.bot_id) {

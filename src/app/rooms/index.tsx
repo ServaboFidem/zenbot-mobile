@@ -1,4 +1,4 @@
-// More › Rooms: the rooms on the computer, the most recently active first, archived ones below, and New room. A row
+// Chat › Rooms: the rooms on the computer, the most recently active first, archived ones below, and New room. A row
 // says its members, its topic, whether ZenBot leads it and who is working. Read on focus and every 10 s while open.
 import { router, useFocusEffect } from 'expo-router';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
