@@ -11,12 +11,13 @@ import { useTheme } from '@/lib/theme';
 export function CopyButton({ text, label, compact }: { text: string; label: string; compact?: boolean }) {
   const t = useTheme();
   // an object, so that a second press that ends the same way starts the time again
-  const [{ state }, setSaid] = useState<{ state: CopyState }>({ state: 'idle' });
+  const [said, setSaid] = useState<{ state: CopyState }>({ state: 'idle' });
+  const { state } = said;
   useEffect(() => {
-    if (state === 'idle') return;
+    if (said.state === 'idle') return;
     const timer = setTimeout(() => setSaid({ state: 'idle' }), COPIED_MS);
     return () => clearTimeout(timer);
-  });
+  }, [said]); // only a press restarts the time, not a redraw of a reply that is still arriving
   const word = copyWord(state, label);
   const press = async () => setSaid({ state: (await copyText(text, Clipboard.setStringAsync)) ? 'copied' : 'failed' });
   return (
