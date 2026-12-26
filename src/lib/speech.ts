@@ -39,6 +39,9 @@ function sentences(bs: Block[], out: string[]): void {
       case 'code':
         out.push('a code block');
         break;
+      case 'table':
+        out.push('a table');
+        break;
       case 'list':
         for (const item of b.items) sentences(item, out);
         break;

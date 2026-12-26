@@ -1,4 +1,4 @@
-import { isProse, openable, parseMarkdown } from './markdown';
+import { isProse, openable, parseMarkdown, plainOf } from './markdown';
 
 describe('parseMarkdown', () => {
   it('keeps raw HTML as text', () => {
@@ -39,4 +39,42 @@ describe('isProse', () => {
 it('keeps a code block exactly: inner blank lines and leading spaces, no fence, no language line', () => {
   const [b] = parseMarkdown('```py\ndef f():\n\n    return 1\n```');
   expect(b).toEqual({ type: 'code', lang: 'py', text: 'def f():\n\n    return 1' });
+});
+
+describe('tables', () => {
+  const table = (md: string) => {
+    const [b] = parseMarkdown(md);
+    if (b?.type !== 'table') throw new Error(`not a table: ${b?.type}`);
+    return b;
+  };
+  it('reads the header, the rows and the alignment', () => {
+    const t = table('| A | B | C |\n|:--|--:|:-:|\n| 1 | **2** | 3 |');
+    expect(t.align).toEqual(['left', 'right', 'center']);
+    expect(t.head.map(plainOf)).toEqual(['A', 'B', 'C']);
+    expect(t.rows).toHaveLength(1);
+    expect(t.rows[0][1]).toEqual([{ t: 'strong', c: [{ t: 'text', s: '2' }] }]);
+  });
+  it('is left where the Markdown says nothing', () => {
+    expect(table('| A |\n|---|\n| 1 |').align).toEqual(['left']);
+  });
+  it('gives every row as many cells as the header', () => {
+    const t = table('| A | B |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |');
+    expect(t.rows.map(r => r.length)).toEqual([2, 2]);
+  });
+  it('keeps a hostile cell as text and addresses', () => {
+    const t = table('| A | B | C |\n|---|---|---|\n| <b>x</b><script>y</script> | ![alt](https://e.com/p.png) | [go](javascript:void) |');
+    expect(plainOf(t.rows[0][0])).toContain('<script>');
+    expect(t.rows[0][1]).toEqual([{ t: 'text', s: 'alt ' }, { t: 'link', href: 'https://e.com/p.png', c: [] }]);
+    const hrefs = t.rows[0][2].flatMap(i => (i.t === 'link' ? [i.href] : []));
+    expect(hrefs).toEqual(['javascript:void']);
+    expect(openable(hrefs[0])).toBe(false);
+  });
+  it('sits inside a quote', () => {
+    const [q] = parseMarkdown('> | A |\n> |---|\n> | 1 |');
+    expect(q.type === 'quote' && q.blocks[0].type).toBe('table');
+  });
+  it('never throws on a reply still being written', () => {
+    const full = 'Here:\n\n| A | B |\n|---|--:|\n| 1 | `x` |\n\n```py\nprint(1)\n```\n';
+    for (let n = 0; n <= full.length; n++) expect(() => parseMarkdown(full.slice(0, n))).not.toThrow();
+  });
 });

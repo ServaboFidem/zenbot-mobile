@@ -1,11 +1,12 @@
 // Draws a reply's Markdown as native text. Nothing here renders HTML or loads anything: see lib/markdown.ts.
 // A link shows its text and then its full real address; only http and https open, in the phone's browser.
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Linking, ScrollView, Text, View } from 'react-native';
 
 import { CopyButton } from '@/components/CopyButton';
-import { isProse, openable, parseMarkdown, plainOf, type Block, type Inline } from '@/lib/markdown';
+import { isProse, openable, parseMarkdown, plainOf, type Block, type Inline, type TableBlock } from '@/lib/markdown';
 import type { QuestionForm } from '@/lib/question-form';
+import { fillWidths, moreRowsLine, shownRows, tableWidths } from '@/lib/tableLayout';
 import { MONO, useTheme, type Theme } from '@/lib/theme';
 
 function inlines(c: Inline[], t: Theme, key = ''): ReactNode[] {
@@ -54,12 +55,40 @@ function CodeBlock({ b, t }: { b: Extract<Block, { type: 'code' }>; t: Theme }) 
   );
 }
 
+// A grid that scrolls sideways. Its width is measured so that a narrow table can grow to fill the message.
+function TableView({ b, t }: { b: TableBlock; t: Theme }) {
+  const [available, setAvailable] = useState(0);
+  const widths = fillWidths(tableWidths(b), available);
+  const more = moreRowsLine(b.rows.length);
+  const row = (cells: Inline[][], key: number, head = false) => (
+    <View key={key} style={{ flexDirection: 'row', borderBottomWidth: head ? 2 : 1, borderBottomColor: head ? t.border : t.line }}>
+      {cells.map((c, i) => (
+        <Text key={i} selectable style={{ width: widths[i], paddingHorizontal: 12, paddingVertical: 6, color: t.ink, fontSize: 14, lineHeight: 20, textAlign: b.align[i], fontWeight: head ? '600' : '400' }}>
+          {inlines(c, t)}
+        </Text>
+      ))}
+    </View>
+  );
+  return (
+    <View style={{ gap: 4 }}>
+      <ScrollView horizontal onLayout={e => setAvailable(e.nativeEvent.layout.width)}>
+        <View>
+          {row(b.head, -1, true)}
+          {shownRows(b).map((r, n) => row(r, n))}
+        </View>
+      </ScrollView>
+      {!!more && <Text style={{ fontSize: 13, color: t.muted }}>{more}</Text>}
+    </View>
+  );
+}
+
 function BlockView({ b, t, renderForm }: { b: Block; t: Theme; renderForm?: (f: QuestionForm) => ReactNode }) {
   const body = { color: t.ink, fontSize: 15, lineHeight: 22 } as const;
   switch (b.type) {
     case 'p': return <Text selectable style={body}>{inlines(b.c, t)}</Text>;
     case 'h': return <Text selectable style={[body, { fontWeight: '600', fontSize: b.level <= 2 ? 17 : 15, marginTop: 4 }]}>{inlines(b.c, t)}</Text>;
     case 'code': return <CodeBlock b={b} t={t} />;
+    case 'table': return <TableView b={b} t={t} />;
     case 'list':
       return (
         <View style={{ gap: 4 }}>

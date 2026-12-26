@@ -26,6 +26,11 @@ describe('plainForSpeech', () => {
     expect(w.length).toBeLessThanOrEqual(SPOKEN_MAX);
     expect(w.endsWith('word')).toBe(true);
   });
+  it('says a table is there instead of reading it', () => {
+    const s = plainForSpeech('Here it is:\n\n| Name |\n|---|\n| cell words |');
+    expect(s).toContain('a table');
+    expect(s).not.toContain('cell words');
+  });
   it('keeps raw HTML as text', () => {
     expect(plainForSpeech('<b>x</b>')).toContain('x');
   });

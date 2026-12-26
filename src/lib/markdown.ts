@@ -15,7 +15,12 @@ export type Inline =
   | { t: 'link'; href: string; c: Inline[] }
   | { t: 'br' };
 
+export type Align = 'left' | 'center' | 'right';
+/** Every row has as many cells as the header, and `align` one entry a column. */
+export type TableBlock = { type: 'table'; align: Align[]; head: Inline[][]; rows: Inline[][][] };
+
 export type Block =
+  | TableBlock
   | { type: 'p'; c: Inline[] }
   | { type: 'h'; level: number; c: Inline[] }
   | { type: 'code'; lang: string; text: string }
@@ -130,17 +135,9 @@ function blocks(tokens: Token[], depth = 0): Block[] {
         out.push({ type: 'hr' });
         break;
       case 'table': {
-        // a phone has no room for a grid: each row becomes a line of its cells
         const t = tok as Tokens.Table;
-        const rows = [t.header, ...t.rows];
-        for (const row of rows) {
-          const cells: Inline[] = [];
-          row.forEach((cell, i) => {
-            if (i) cells.push({ t: 'text', s: ' · ' });
-            cells.push(...inline(cell.tokens, depth + 1));
-          });
-          out.push({ type: 'p', c: cells });
-        }
+        const cells = (row: Tokens.TableCell[]) => t.header.map((_, i) => inline(row[i]?.tokens, depth + 1));
+        out.push({ type: 'table', align: t.align.map(a => a ?? 'left'), head: cells(t.header), rows: t.rows.map(cells) });
         break;
       }
       default:
