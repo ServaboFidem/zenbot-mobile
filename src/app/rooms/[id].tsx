@@ -16,10 +16,10 @@ import { ChoiceSheet, ConfirmSheet } from '@/components/Sheet';
 import { OFFLINE } from '@/components/settings';
 import { BotTile, IconButton, T } from '@/components/ui';
 import { pendingOf } from '@/lib/approvals';
-import { emptyLive, shownText } from '@/lib/chat';
+import { emptyLive } from '@/lib/chat';
 import { HttpError, SignedOut, Unreachable } from '@/lib/http';
 import {
-  POLL_BUSY_MS, POLL_IDLE_MS, conversationLabel, floorLine, keptStop, membersLine, nameOf, postTime, readRoom, refusalText,
+  POLL_BUSY_MS, POLL_IDLE_MS, conversationLabel, fallbackApproval, floorLine, keptStop, membersLine, nameOf, postTime, readRoom, refusalText,
   stopMark, stoppedLine, withMention, type Room, type RoomPost, type StopMark,
 } from '@/lib/rooms';
 import { pauseActions, type PauseAction } from '@/lib/sessions';
@@ -158,11 +158,12 @@ export default function RoomScreen() {
   const { live, act: turnAction } = useRoomTurn(room?.session ?? '', refresh);
   const speaker = room ? nameOf(bots, room.speaking) : '';
   // Until the turn's stream has shown anything, the approvals list may be the first to know of a request.
-  const listed = room?.session && !live?.approvalId && !live?.steps.length && !(live && shownText(live))
-    ? pendingOf(approvals).find(a => a.session_id === room.session) : undefined;
+  const listed = fallbackApproval(pendingOf(approvals), room?.session ?? '', live);
   const shown = listed ? { ...(live ?? emptyLive()), approvalId: listed.id } : live;
   // a paused card with its own Stop leaves no need for the screen's
   const cardStops = !!live && pauseActions(live).some(a => a.key === 'stop');
+  // a turn already stopped stays on screen until its end is read: it is not stopped twice
+  const stopOff = stopping || !online || (!!room?.session && stopped?.session === room.session);
 
   const onTurn = async (key: PauseAction): Promise<Acted> => {
     const mark = key === 'stop' && room ? stopMark(room, speaker) : null;
@@ -222,7 +223,7 @@ export default function RoomScreen() {
                   <T style={{ fontWeight: '600', fontSize: 14 }}>{speaker}</T>
                 </View>
               )}
-              {working && !(room.session && live) && (
+              {working && !(room.session && shown) && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <SpinnerRing color={t.brandText} />
                   <T muted style={{ fontSize: 14 }}>{floorLine(room, bots)}</T>
@@ -232,9 +233,9 @@ export default function RoomScreen() {
                 <LiveView key={room.session} live={shown} botName={speaker} onAction={onTurn} what={() => 'is waiting on your approval.'} />
               )}
               {!!room.session && !cardStops && (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${speaker}`} accessibilityState={{ disabled: stopping || !online }}
-                  disabled={stopping || !online} onPress={() => void stop()}
-                  style={{ height: 44, borderRadius: 6, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center', opacity: stopping || !online ? 0.5 : 1 }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${speaker}`} accessibilityState={{ disabled: stopOff }}
+                  disabled={stopOff} onPress={() => void stop()}
+                  style={{ height: 44, borderRadius: 6, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center', opacity: stopOff ? 0.5 : 1 }}>
                   <Text style={{ fontSize: 15, fontWeight: '600', color: t.ink }}>Stop</Text>
                 </Pressable>
               )}

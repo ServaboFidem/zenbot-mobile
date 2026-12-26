@@ -1,7 +1,9 @@
 import {
   FILES_HEADER, NOBODY_ANSWERS, answerers, conversationLabel, firstLine, floorLine, formAnswer, groupRooms, membersLine, nameOf, postText,
-  readRoom, readRooms, refusalText, replyBar, replyLine, roomBots, roomProblem, roomRows, keptStop, stopMark, stoppedLine, toggleMember, withMention, type RoomPost,
+  readRoom, readRooms, refusalText, replyBar, replyLine, roomBots, roomProblem, roomRows, fallbackApproval, keptStop, stopMark, stoppedLine, toggleMember, withMention, type RoomPost,
 } from './rooms';
+import type { Approval } from './approvals';
+import { emptyLive } from './chat';
 
 const bots = [{ id: 'personal-assistant', name: 'ZenBot' }, { id: 'cw', name: 'Copywriter' }, { id: 'scout', name: 'Scout', closed: true }, { id: 'nar', name: 'Narrator', narrates: true }];
 
@@ -165,5 +167,28 @@ describe('the stopped line', () => {
     expect(keptStop(mark, at({ open_turn: { speaker: 'cw', task_session: 's2' } }))).toBeNull();
     expect(keptStop(mark, at({ open_turn: null, conversation_id: 'c2' }))).toBeNull();
     expect(keptStop(null, at())).toBeNull();
+  });
+});
+
+describe('the approval from the list', () => {
+  const ask = (id: string, session_id = 's1', state = 'pending') => ({ id, session_id, state }) as Approval;
+  const all = [ask('other', 's2'), ask('old', 's1', 'approved'), ask('a1'), ask('a2')];
+
+  it('is the first pending one of the session, before and after the live view starts', () => {
+    expect(fallbackApproval(all, 's1', null)?.id).toBe('a1');
+    expect(fallbackApproval(all, 's1', emptyLive())?.id).toBe('a1');
+    expect(fallbackApproval(all, '', null)).toBeUndefined();
+    expect(fallbackApproval(all, 's3', null)).toBeUndefined();
+  });
+  it('is nothing once the live view has its own request, steps or text', () => {
+    expect(fallbackApproval(all, 's1', { ...emptyLive(), approvalId: 'a1' })).toBeUndefined();
+    expect(fallbackApproval(all, 's1', { ...emptyLive(), steps: [{ key: 'k', tool: 'shell', detail: '', done: false, ok: false }] })).toBeUndefined();
+    expect(fallbackApproval(all, 's1', { ...emptyLive(), text: 'Done.' })).toBeUndefined();
+    expect(fallbackApproval(all, 's1', { ...emptyLive(), stream: 'Do' })).toBeUndefined();
+  });
+  it('passes over one the live view has seen decided, though the list still says pending', () => {
+    const live = { ...emptyLive(), decided: [{ id: 'a1', state: 'rejected', title: '' }] };
+    expect(fallbackApproval(all, 's1', live)?.id).toBe('a2');
+    expect(fallbackApproval([ask('a1')], 's1', live)).toBeUndefined();
   });
 });

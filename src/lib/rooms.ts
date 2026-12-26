@@ -2,6 +2,9 @@
 // POST /rooms, PUT /rooms/{id}/members, POST /rooms/{id}/posts, the room's conversations, archive and delete). A post's
 // text is the user's or a bot's and is shown as a chat message shows it; names come from the bots list.
 
+import type { Approval } from './approvals';
+import { shownText, type Live } from './chat';
+
 export interface RoomAttachment { id: string; title: string; name: string }
 
 export interface RoomPost {
@@ -213,6 +216,13 @@ export const stopMark = (room: Room, name: string): StopMark =>
 export function keptStop(mark: StopMark | null, room: Room): StopMark | null {
   if (!mark || room.conversation_id !== mark.conversation || room.posts.length !== mark.posts) return null;
   return !room.session || room.session === mark.session ? mark : null;
+}
+
+/** The request the approvals list knows of for a turn whose live view has shown nothing of its own yet. The list may
+ *  still say pending of one the view has already seen decided. */
+export function fallbackApproval(pending: Approval[], session: string, live: Live | null): Approval | undefined {
+  if (!session || live?.approvalId || live?.steps.length || (live && shownText(live))) return undefined;
+  return pending.find(a => a.session_id === session && a.state === 'pending' && !live?.decided.some(d => d.id === a.id));
 }
 
 /** Home's rows: the first few rooms not archived, each with what is happening in it. */
