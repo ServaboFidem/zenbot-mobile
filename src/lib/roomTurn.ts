@@ -2,6 +2,7 @@
 // phone. A function that changes nothing returns the state it was given.
 
 import { emptyLive, fold, type Live } from './chat';
+import { streamEnd } from './sessions';
 import type { LedgerEvent } from './sse';
 
 export interface TurnState { session: string; live: Live }
@@ -16,4 +17,15 @@ export function turnEvent(state: TurnState, session: string, e: LedgerEvent): Tu
 export function withHalted(state: TurnState, session: string, halted: boolean): TurnState {
   const { paused } = state.live;
   return session === state.session && paused ? { session, live: { ...state.live, paused: { ...paused, halted } } } : state;
+}
+
+/** Whether the list still has to be asked about the pause: without its answer the paused card has no buttons. A turn
+ *  stopped while paused ends with no `resume`. */
+export const haltedUnknown = (live: Live) => !live.ended && live.paused?.halted === null;
+
+/** What an event says of the stream it came on: it is over, the computer went out of reach, or (null) it goes on. */
+export function streamState(e: LedgerEvent): 'over' | 'lost' | null {
+  if (e.kind === 'end') return 'over';
+  if (e.kind !== 'error' || !e.data?.reason) return null;
+  return streamEnd(e.data.reason).lost ? 'lost' : 'over';
 }

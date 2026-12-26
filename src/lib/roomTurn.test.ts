@@ -1,5 +1,5 @@
 import { emptyLive, shownText } from './chat';
-import { startTurn, turnEvent, withHalted, type TurnState } from './roomTurn';
+import { haltedUnknown, startTurn, streamState, turnEvent, withHalted, type TurnState } from './roomTurn';
 
 const tokenEvent = (text: string) => ({ kind: 'token', text });
 const paused = (session: string): TurnState =>
@@ -29,5 +29,35 @@ describe('a room turn', () => {
     expect(withHalted(paused('a'), 'b', true)).toEqual(paused('a'));
     const s = startTurn('a');
     expect(withHalted(s, 'a', true)).toBe(s);
+  });
+});
+
+describe('reading whether a pause was a halt', () => {
+  it('goes on while the pause is there and not known', () => {
+    expect(haltedUnknown(paused('a').live)).toBe(true);
+  });
+
+  it('stops once known, once the pause ends, and once the turn has ended', () => {
+    expect(haltedUnknown(withHalted(paused('a'), 'a', false).live)).toBe(false);
+    expect(haltedUnknown(turnEvent(paused('a'), 'a', { id: '2', kind: 'resume' }).live)).toBe(false);
+    expect(haltedUnknown(turnEvent(paused('a'), 'a', { kind: 'end', state: 'stopped' }).live)).toBe(false);
+    expect(haltedUnknown(startTurn('a').live)).toBe(false);
+  });
+});
+
+describe('what an event says of its stream', () => {
+  it('is lost when the computer is out of reach, which is not over', () => {
+    expect(streamState({ kind: 'error', data: { reason: 'unreachable' } })).toBe('lost');
+  });
+
+  it('is over at the end, and at a refusal', () => {
+    expect(streamState({ kind: 'end' })).toBe('over');
+    expect(streamState({ kind: 'error', data: { reason: 'refused' } })).toBe('over');
+    expect(streamState({ kind: 'error', data: { reason: 'signed_out' } })).toBe('over');
+  });
+
+  it('goes on at any other event, an error of the session among them', () => {
+    expect(streamState(tokenEvent('x'))).toBeNull();
+    expect(streamState({ id: '1', kind: 'error', data: { message: 'tool failed' } })).toBeNull();
   });
 });
