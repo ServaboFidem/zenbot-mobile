@@ -37,8 +37,10 @@ export function ConfirmSheet({ visible, title, body, confirm, danger = true, bus
 }
 
 /** A bottom sheet of choices: each a row (a tick on the current one, red for a destructive one), then Cancel. */
-export function ChoiceSheet({ visible, title, choices, onCancel }: {
+export function ChoiceSheet({ visible, title, choices, oneLine, onCancel }: {
   visible: boolean; title: string;
+  /** Cuts each label and note to one line, for words the app did not write. */
+  oneLine?: boolean;
   choices: { key: string; label: string; note?: string; current?: boolean; danger?: boolean; disabled?: boolean; onPress: () => void }[];
   onCancel: () => void;
 }) {
@@ -60,8 +62,8 @@ export function ChoiceSheet({ visible, title, choices, onCancel }: {
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 8,
                   borderTopWidth: i ? 1 : 0, borderTopColor: t.line, opacity: c.disabled ? 0.45 : pressed ? 0.7 : 1 })}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ fontSize: 16, color: c.danger ? t.dangerText : t.ink, fontWeight: c.current ? '600' : '400' }}>{c.label}</Text>
-                  {!!c.note && <Text style={{ fontSize: 13, color: t.muted }}>{c.note}</Text>}
+                  <Text numberOfLines={oneLine ? 1 : undefined} style={{ fontSize: 16, color: c.danger ? t.dangerText : t.ink, fontWeight: c.current ? '600' : '400' }}>{c.label}</Text>
+                  {!!c.note && <Text numberOfLines={oneLine ? 1 : undefined} style={{ fontSize: 13, color: t.muted }}>{c.note}</Text>}
                 </View>
                 {c.current && <Icon name="checkmark" size={18} color={t.brandText} />}
               </Pressable>

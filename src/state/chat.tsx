@@ -51,8 +51,8 @@ interface ChatValue {
   lists: Record<string, BotConversations>;
   /** The newest conversations across bots, each with its `owner`. */
   recent: ConversationBrief[];
-  /** The bot a switch is on its way for. */
-  switching: string | null;
+  /** Whether a switch is on its way for the bot. */
+  isSwitching(botId: string): boolean;
   running: RunMap;
   sending: string | null; // the bot a send is on its way to
   /** Answers the list it read. */
@@ -106,7 +106,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [sending, setSending] = useState<string | null>(null);
   const [lists, setLists] = useState<Record<string, BotConversations>>({});
   const [recent, setRecent] = useState<ConversationBrief[]>([]);
-  const [switching, setSwitching] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<ReadonlySet<string>>(new Set()); // the bots in `switches`
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notices, setNotices] = useState<Record<string, string>>({});
   // `bots` and `running` as last set, for syncSessions to read without being made again on every token
@@ -278,11 +278,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const before: Promise<unknown> = switches.current.get(botId) ?? sendMakes.current.get(botId) ?? Promise.resolve();
     const mine = before.then(() => makeCurrent(botId, conversationId));
     switches.current.set(botId, mine);
-    setSwitching(botId);
+    setSwitching(new Set(switches.current.keys()));
     const did = await mine;
     if (switches.current.get(botId) === mine) {
       switches.current.delete(botId);
-      setSwitching([...switches.current.keys()].at(-1) ?? null); // another bot's may still be on its way
+      setSwitching(new Set(switches.current.keys())); // another bot's may still be on its way
       if (!did) open(botId).catch(() => {}); // makes up for an `open` that was skipped or dropped for this switch
     }
     return did;
@@ -529,7 +529,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={{
-      bots, conversations, lists, recent, switching, running, sending,
+      bots, conversations, lists, recent, isSwitching: botId => switching.has(botId), running, sending,
       loadBots, open, switchTo, openChat, loadRecent, send, syncSessions, stop, resume, retry, wrapUp,
       errorFor: botId => errors[botId] ?? '', noticeFor: botId => notices[botId] ?? '', clearError, onReplyFinished,
     }}>

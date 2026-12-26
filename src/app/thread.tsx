@@ -42,7 +42,7 @@ export default function Thread() {
   const botId = param || ASSISTANT_ID;
   const zen = botId === ASSISTANT_ID;
   const {
-    bots, conversations, lists, switching, running, sending, errorFor, noticeFor, open, switchTo, send, syncSessions, stop, resume, retry, wrapUp,
+    bots, conversations, lists, isSwitching, running, sending, errorFor, noticeFor, open, switchTo, send, syncSessions, stop, resume, retry, wrapUp,
     clearError, loadBots,
   } = useChat();
   const { client, approvals, connection, showToast } = useApp();
@@ -63,7 +63,7 @@ export default function Thread() {
   const error = errorFor(botId);
   const notice = noticeFor(botId);
   const convId = conv?.id ?? null;
-  const opening = switching === botId;
+  const opening = isSwitching(botId);
   const live = runningIn(running, botId, convId);
   const exchanges = (conv?.exchanges ?? []).filter(x => x.outcome !== 'edit');
 
@@ -143,7 +143,7 @@ export default function Thread() {
   const reachable = connection !== 'unreachable';
   const canPick = sending !== botId && !opening && reachable;
   const workingElsewhere = elsewhere(running, botId, convId).length > 0;
-  const canSend = !!draft.trim() && !opening;
+  const canSend = !!draft.trim() && !sending && !opening && reachable;
 
   return (
     <MainScreen>
@@ -155,10 +155,9 @@ export default function Thread() {
           <T muted style={{ fontSize: 12 }} numberOfLines={1}>{subtitle}</T>
         </View>
         <View>
-          <IconButton name="chat_multiple" color={canPick ? t.ink : t.border}
+          <IconButton name="chat_multiple" disabled={!canPick}
             label={workingElsewhere ? 'Conversations, a reply is being made in another one' : 'Conversations'}
             onPress={() => {
-              if (!canPick) return;
               setPicking(true);
               open(botId).catch(() => {}); // reads the list again
             }} />
@@ -239,8 +238,8 @@ export default function Thread() {
             {live && !opening ? (
               <IconButton name="stop_filled" label="Stop" onPress={() => void act(live.sessionId, 'stop')} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
             ) : (
-              <IconButton name="send_filled" label="Send" color={canSend ? t.onFill : t.muted}
-                onPress={() => { if (canSend && !sending && reachable) submit(draft); }}
+              <IconButton name="send_filled" label="Send" disabled={!canSend} color={canSend ? t.onFill : t.muted}
+                onPress={() => void submit(draft)}
                 style={{ backgroundColor: canSend ? t.brandFill : t.surfaceSubtle }} />
             )}
           </View>
@@ -249,7 +248,7 @@ export default function Thread() {
 
       {/* mounted only while open, so its rows are not made again for every word of a reply */}
       {picking && (
-        <ChoiceSheet visible title="Conversations" onCancel={() => setPicking(false)} choices={[
+        <ChoiceSheet visible oneLine title="Conversations" onCancel={() => setPicking(false)} choices={[
           { key: 'new', label: NEW_TITLE, note: NEW_NOTE, disabled: !canStartNew(conv), onPress: () => void pick(null) },
           ...pickerRows(lists[botId]?.conversations ?? [], convId, id => conversationStatus(running, botId, id))
             .map(row => ({ ...row, onPress: () => void pick(row.key) })),

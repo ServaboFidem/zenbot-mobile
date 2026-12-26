@@ -84,13 +84,14 @@ export function LinkButton({ label, onPress, color, size = 14 }: { label: string
   );
 }
 
-export function IconButton({ name, onPress, label, color, size = 44, style }: {
-  name: IconName; onPress: () => void; label: string; color?: string; size?: number; style?: StyleProp<ViewStyle>;
+export function IconButton({ name, onPress, label, color, size = 44, disabled, style }: {
+  name: IconName; onPress: () => void; label: string; color?: string; size?: number; disabled?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4}
-      style={({ pressed }) => [{ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderRadius: size / 2, opacity: pressed ? 0.6 : 1 }, style]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
+      onPress={onPress} hitSlop={4}
+      style={({ pressed }) => [{ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderRadius: size / 2, opacity: disabled ? 0.5 : pressed ? 0.6 : 1 }, style]}>
       <Icon name={name} color={color ?? t.ink} />
     </Pressable>
   );
