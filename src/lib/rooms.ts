@@ -10,6 +10,8 @@ export interface RoomPost {
   text: string;
   at: string;
   attachments: RoomAttachment[];
+  reply_to: string; // the post id this one answers, else ''
+  mentions: string[];
 }
 
 export interface RoomConversation { id: string; title: string; updated_at: string; posts: number }
@@ -38,6 +40,9 @@ export const NAME_MAX = 80;
 export const ASSISTANT = 'personal-assistant';
 export const POLL_BUSY_MS = 2_000;
 export const POLL_IDLE_MS = 10_000;
+/** How the computer starts the lead's post that hands files to a room. */
+export const FILES_HEADER = 'Files from our chat:';
+export const NOBODY_ANSWERS = 'No bot will answer this. Mention one with @.';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -58,6 +63,7 @@ export function readRoom(body: unknown): Room | null {
     posts: list(r.posts).map(obj).filter(p => str(p.id)).map(p => ({
       id: str(p.id), author: str(p.author) || 'user', text: str(p.text), at: str(p.at),
       attachments: list(p.attachments).map(obj).filter(a => str(a.id)).map(a => ({ id: str(a.id), title: str(a.title), name: str(a.name) })),
+      reply_to: str(p.reply_to), mentions: list(p.mentions).filter((m): m is string => typeof m === 'string'),
     })),
   };
 }
@@ -134,4 +140,76 @@ export function withMention(draft: string, id: string): string {
   if (draft.includes(`@${id}`)) return draft;
   if (!draft) return tag;
   return /\s$/.test(draft) ? draft + tag : `${draft} ${tag}`;
+}
+
+/** A post's first line without its Markdown marks, for a one-line preview. */
+export function firstLine(text: string, max = 80): string {
+  const line = text.split('\n').map(l => l.replace(/[#*_`>]/g, '').trim()).find(Boolean) ?? '';
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** The bots that will answer a post: those it mentions, else the one it replies to, else (not a reply) the lead. */
+export function answerers(room: Room, bots: BotLike[], text: string, replyTo: string | null): string[] {
+  const member = (id: string) => room.members.includes(id);
+  let chosen = [...new Set(Array.from(text.matchAll(/@([A-Za-z0-9_-]+)/g), m => m[1]))].filter(member);
+  if (!chosen.length) {
+    const author = room.posts.find(p => p.id === replyTo)?.author;
+    if (author && member(author)) chosen = [author];
+    else if (!replyTo && room.lead) chosen = [room.lead];
+  }
+  // A closed or unknown choice leaves nobody: it does not fall through to the next rule.
+  return chosen.filter(id => member(id) && bots.some(b => b.id === id && !b.closed));
+}
+
+export const replyBar = (bots: BotLike[], post: RoomPost): string => `Replying to ${nameOf(bots, post.author)}: ${firstLine(post.text)}`;
+
+/** What a post answers, or '' when it is not a reply. */
+export function replyLine(room: Room, bots: BotLike[], post: RoomPost): string {
+  if (!post.reply_to) return '';
+  const target = room.posts.find(p => p.id === post.reply_to);
+  if (!target) return 'Replying to an earlier post';
+  return target.author === 'user' ? `Replying to you: ${firstLine(target.text)}` : replyBar(bots, target);
+}
+
+/** The `<name>` of an `Attached: <name> (<path>)` line, read as the computer reads it; null when it is not one. */
+function attachedName(line: string): string | null {
+  if (!line.startsWith('Attached: ')) return null;
+  const rest = line.slice('Attached: '.length).trim().replace(/ \(this model can't see pictures; use your tools on the file\)$/, '').trimEnd();
+  if (!rest.endsWith(')')) return null;
+  // Right to left to the bracket that opens the closing one: names and paths may hold brackets of their own.
+  let depth = 0;
+  for (let i = rest.length - 1; i >= 0; i--) {
+    if (rest[i] === ')') depth++;
+    else if (rest[i] === '(' && --depth === 0) return rest.slice(i + 1, -1).trim() ? rest.slice(0, i).trim() : null;
+  }
+  return null;
+}
+
+/** A post's text; the lead's routed-files post loses the lines its attachments already show. */
+export function postText(post: RoomPost, lead: string): string {
+  if (post.author !== lead || !post.text.startsWith(`${FILES_HEADER}\n`) || !post.attachments.length) return post.text;
+  const titles = new Set(post.attachments.map(a => a.title));
+  return post.text.split('\n').filter(line => {
+    const name = attachedName(line);
+    return name === null || !titles.has(name);
+  }).join('\n');
+}
+
+/** The owner's answer to the form in a post, or null while it is unanswered. */
+export function formAnswer(room: Room, postId: string, formId: string): string | null {
+  const answer = room.posts.find(p => p.author === 'user' && p.reply_to === postId && p.text.startsWith(`Form answers (${formId}):`));
+  return answer?.text ?? null;
+}
+
+export const stoppedLine = (name: string): string => `You stopped ${name}.`;
+
+/** Home's rows: the first few rooms not archived, each with what is happening in it. */
+export function roomRows(
+  rooms: Room[], bots: BotLike[], waiting: (session: string) => boolean, max = 5,
+): { id: string; name: string; line: string; waits: boolean }[] {
+  return groupRooms(rooms).active.slice(0, max).map(r => {
+    const waits = !!r.session && waiting(r.session);
+    const line = waits ? 'Waiting on your approval.' : r.speaking ? floorLine(r, bots) : membersLine(r, bots);
+    return { id: r.id, name: r.name, line, waits };
+  });
 }

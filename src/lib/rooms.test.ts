@@ -1,5 +1,6 @@
 import {
-  conversationLabel, floorLine, groupRooms, membersLine, nameOf, readRoom, readRooms, refusalText, roomBots, roomProblem, toggleMember, withMention,
+  FILES_HEADER, NOBODY_ANSWERS, answerers, conversationLabel, firstLine, floorLine, formAnswer, groupRooms, membersLine, nameOf, postText,
+  readRoom, readRooms, refusalText, replyBar, replyLine, roomBots, roomProblem, roomRows, stoppedLine, toggleMember, withMention, type RoomPost,
 } from './rooms';
 
 const bots = [{ id: 'personal-assistant', name: 'ZenBot' }, { id: 'cw', name: 'Copywriter' }, { id: 'scout', name: 'Scout', closed: true }, { id: 'nar', name: 'Narrator', narrates: true }];
@@ -54,5 +55,97 @@ describe('rooms', () => {
     expect(refusalText('room is busy')).toMatch(/Wait for it to finish/);
     expect(refusalText('a room carries text only; refused: secret')).toMatch(/secret/);
     expect(refusalText('something else')).toBe('something else');
+  });
+});
+
+describe('room rules', () => {
+  const bots = [{ id: 'personal-assistant', name: 'ZenBot' }, { id: 'writer', name: 'Writer' }, { id: 'coder', name: 'Coder', closed: true }];
+  const post = (p: Partial<RoomPost>): RoomPost => ({ id: 'p', author: 'user', text: '', at: '', attachments: [], reply_to: '', mentions: [], ...p });
+  const roomWith = (posts: Partial<RoomPost>[]) => ({
+    ...readRoom({ id: 'r1', name: 'Trip', members: ['personal-assistant', 'writer', 'coder'], lead: 'personal-assistant' })!,
+    posts: posts.map(post),
+  });
+  const room = roomWith([{ id: 'p-writer', author: 'writer', text: '## **Draft** ready\nmore' }, { id: 'p-user', author: 'user', text: 'Plan it' }]);
+
+  test('who answers a post', () => {
+    expect(answerers(room, bots, 'hi @writer', null)).toEqual(['writer']);
+    expect(answerers(room, bots, '@writer @writer @nobody', null)).toEqual(['writer']);
+    expect(answerers(room, bots, '@writer then @personal-assistant', null)).toEqual(['writer', 'personal-assistant']);
+    expect(answerers(room, bots, 'hi @coder', null)).toEqual([]);
+    expect(answerers(room, bots, 'thanks', 'p-writer')).toEqual(['writer']);
+    expect(answerers(room, bots, 'thanks', 'p-user')).toEqual([]);
+    expect(answerers(room, bots, 'thanks', null)).toEqual(['personal-assistant']);
+    expect(answerers({ ...room, lead: '' }, bots, 'thanks', null)).toEqual([]);
+    expect(answerers({ ...room, members: ['writer', 'coder'] }, bots, 'thanks', null)).toEqual([]);
+    expect(answerers(room, [], 'thanks', null)).toEqual([]);
+  });
+
+  test('routed files: lines shown as attachments are dropped from the lead post', () => {
+    const files = post({
+      id: 'f', author: 'personal-assistant', text: 'Files from our chat:\nAttached: a.png (uploads/chat/x/a.png)\nAttached: old (2).pdf (docs/old (2).pdf)',
+      attachments: [{ id: '1', title: 'a.png', name: 'a.png' }],
+    });
+    expect(postText(files, 'personal-assistant')).toBe('Files from our chat:\nAttached: old (2).pdf (docs/old (2).pdf)');
+    expect(postText({ ...files, attachments: [] }, 'personal-assistant')).toBe(files.text);
+    expect(postText(files, 'writer')).toBe(files.text);
+    expect(postText({ ...files, text: 'Files from our chat:\nAttached: a.png (uploads/chat/x/a.png)' }, 'personal-assistant')).toBe('Files from our chat:');
+    // brackets in the title and the path, and the computer's note after a picture the model cannot see
+    const odd = post({
+      author: 'personal-assistant',
+      text: `${FILES_HEADER}\nAttached: Portrait (outdoors) (d (1)/a.png) (this model can't see pictures; use your tools on the file)\nand a note (kept)`,
+      attachments: [{ id: '2', title: 'Portrait (outdoors)', name: 'a.png' }],
+    });
+    expect(postText(odd, 'personal-assistant')).toBe(`${FILES_HEADER}\nand a note (kept)`);
+  });
+
+  test('a form answer is the owner reply that starts with the form line', () => {
+    expect(formAnswer(roomWith([{ author: 'user', reply_to: 'p1', text: 'what do you mean?' }]), 'p1', 'trip')).toBeNull();
+    expect(formAnswer(roomWith([{ author: 'user', reply_to: 'p1', text: 'Form answers (trip):\nWhen: May' }]), 'p1', 'trip')).toBe('Form answers (trip):\nWhen: May');
+    expect(formAnswer(roomWith([{ author: 'user', reply_to: 'p1', text: 'Form answers (other):\n…' }]), 'p1', 'trip')).toBeNull();
+    expect(formAnswer(roomWith([{ author: 'writer', reply_to: 'p1', text: 'Form answers (trip):\nx' }]), 'p1', 'trip')).toBeNull();
+  });
+
+  test('reply fields default', () => {
+    expect(readRoom({ id: 'r', posts: [{ id: 'p' }] })!.posts[0]).toMatchObject({ reply_to: '', mentions: [] });
+    expect(readRoom({ id: 'r', posts: [{ id: 'p', reply_to: 'q', mentions: ['writer', 3] }] })!.posts[0]).toMatchObject({ reply_to: 'q', mentions: ['writer'] });
+  });
+
+  test('first line', () => {
+    expect(firstLine('\n  \n> ## **Bold** _and_ `code`\nnext')).toBe('Bold and code');
+    expect(firstLine('```\nrun')).toBe('run');
+    expect(firstLine('abcdefgh', 5)).toBe('abcd…');
+    expect(firstLine('abcde', 5)).toBe('abcde');
+    expect(firstLine('')).toBe('');
+  });
+
+  test('reply bar and reply line', () => {
+    expect(replyBar(bots, room.posts[0])).toBe('Replying to Writer: Draft ready');
+    expect(replyLine(room, bots, post({}))).toBe('');
+    expect(replyLine(room, bots, post({ reply_to: 'p-user' }))).toBe('Replying to you: Plan it');
+    expect(replyLine(room, bots, post({ reply_to: 'gone' }))).toBe('Replying to an earlier post');
+    expect(replyLine(room, bots, post({ reply_to: 'p-writer' }))).toBe('Replying to Writer: Draft ready');
+  });
+
+  test('home rows', () => {
+    const idle = { ...room, session: '', speaking: '', active_speaker: 'writer' };
+    const rooms = [
+      { ...idle, id: 'gone', archived: true },
+      { ...idle, id: 'waits', speaking: 'writer', session: 's1' },
+      { ...idle, id: 'busy', speaking: 'writer', session: 's2' },
+      { ...idle, id: 'idle' },
+    ];
+    const rows = roomRows(rooms, bots, s => s === 's1' || s === '');
+    expect(rows).toEqual([
+      { id: 'waits', name: 'Trip', line: 'Waiting on your approval.', waits: true },
+      { id: 'busy', name: 'Trip', line: 'Writer is working…', waits: false },
+      { id: 'idle', name: 'Trip', line: 'ZenBot, Writer, Coder', waits: false },
+    ]);
+    expect(roomRows(rooms, bots, () => false, 1).map(r => r.id)).toEqual(['waits']);
+    expect(roomRows(Array.from({ length: 7 }, (_, i) => ({ ...idle, id: `${i}` })), bots, () => false)).toHaveLength(5);
+  });
+
+  test('fixed wording', () => {
+    expect(NOBODY_ANSWERS).toBe('No bot will answer this. Mention one with @.');
+    expect(stoppedLine('Writer')).toBe('You stopped Writer.');
   });
 });
