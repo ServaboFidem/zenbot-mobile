@@ -44,6 +44,23 @@ contract this app is built against. The design the app follows is the Claude Des
   the button says the bot is working in another. A switch that fails says "That conversation could not be opened." and
   reads the computer's current conversation again, so the thread may show that one under the line. The Chat tab lists
   up to ten of the newest conversations across bots (Recent); a row opens that bot at that conversation.
+- **Attachments.** The plus beside a thread's message box adds files: Take a photo (the phone's camera app), Photos
+  (Android's photo picker) or Files (its file picker). Each shows as a chip that is uploading, ready, or refused with
+  its sentence, and can be removed. The rules are the desktop's: 10 files and 4 pictures a message; PNG, JPEG, WebP,
+  `.csv`, `.docx`, `.epub`, `.json`, `.markdown`, `.md`, `.pdf`, `.pptx`, `.text`, `.txt` and `.xlsx`; a document up
+  to 20,000,000 bytes. The phone also takes HEIC and HEIF, which it converts, and refuses a GIF. Before uploading, it
+  fits a picture inside 2048 px a side and saves it as JPEG (a PNG stays PNG; a WebP is sent as it is, up to
+  50,000,000 bytes); a picture with no name is `photo.jpg`, or `photo.png` for a PNG. Send waits while a chip uploads
+  or more than 4 pictures are ready, and a message may be files with no text, which to ZenBot goes straight to it
+  without routing. When a ready picture's bot is not known to see pictures (`sees_images`), a line says so; it does
+  not stop the send. A send that fails keeps the chips. Retry on a failed exchange sends that exchange's own files, not
+  the chips. Chips belong to the open thread screen: they stay across a switch of conversation and go when it closes.
+  A picture the owner sent shows as a thumbnail in their bubble, any other file as its name. A picture, the owner's or
+  a bot's, opens full screen: pinch to 5x, drag, double tap, Share and Save to phone. A tap on another file offers
+  Open, Share and Save to phone; these fetch it to the app's cache first. Save to phone asks for a folder every time
+  and never replaces a file: a taken name is saved as `name (2).ext`, up to `(9)`. A save that fails says "Can't save
+  the file there. Try another folder." Rooms have the same viewer and the same three actions on a bot's attachment.
+  Pages and designs stay closed.
 
 - **Events.** The computer's calendar, as an Agenda (days with events, from today) and a Day view (a time grid). Open
   an event for its detail; Edit and Delete work only when the computer can be reached and the harness says the event
@@ -70,7 +87,8 @@ contract this app is built against. The design the app follows is the Claude Des
   and this phone's row, which opens Settings › Phone.
 - **Rooms.** The rooms on the computer, the most recently active first: members, topic, "Led by ZenBot" and who is
   working; archived rooms below behind Show. A room shows its current conversation's posts (the user's as bubbles, a
-  bot's as a chat reply with its attachments), "<bot> is working…" while a turn runs (no step-by-step activity), an
+  bot's as a chat reply with its attachments, which open as in a thread), "<bot> is working…" while a turn runs (no
+  step-by-step activity), an
   approval card when that turn waits on one, and a Post box with a chip per member that adds `@<bot id>`. It is read
   every 2 s while a bot works and every 10 s otherwise. The menu switches or starts a conversation, edits the members
   (2 to 6 bots), archives or unarchives, and deletes after a confirmation (not while a bot works). New room takes a
@@ -115,7 +133,7 @@ contract this app is built against. The design the app follows is the Claude Des
   runs (`GET /health`), and the licence.
 
 Not built yet: renaming, deleting and searching conversations (the computer has no routes for them), a room's step-by-step activity, replying to one post, renaming a room, the taste map, digest history and on-request picks, the Sonos morning-routine shortcut, run history (a card shows the last run only), the Settings panels about the computer itself (models, MCP servers, programs, folders, tracing, connected apps), SkillTuner's GitHub repositories and a suggestion's full text, giving a skill to a bot outside an Approve, recording or removing a skill, connecting Google and sending events to it, the computer's own version, the dreaming model and the briefing's start-at-sign-in, the design studio (the phone says to open them on
-the computer), attaching files, push notifications, iOS.
+the computer), sending files from a room's composer, showing the files the owner sent on a room's post, sharing into ZenBot from another app, sending video or sound, saving a picture straight into the gallery, push notifications, iOS.
 
 ## Commands
 
@@ -152,11 +170,12 @@ Run typecheck, lint and tests before calling any change done.
 
 | Path | What |
 | --- | --- |
-| `src/app/` | Expo Router routes, one file a screen. `_layout.tsx` is the root: `SafeAreaProvider` > `AppProvider` > `ChatProvider` > `SpeechProvider` (both remounted with a key per pairing), a `Stack` with one `Stack.Protected` group per status (`unpaired`: welcome, scan, pair; `paired`; `signedOut`; `ready`: `(tabs)`, `approval/[id]`, `thread`), and the `ENTRY` map that sends each status to its first screen. Over the ready screens: the approval banner, the toast and the starting and can't-reach screens. |
+| `src/app/` | Expo Router routes, one file a screen. `_layout.tsx` is the root: `SafeAreaProvider` > `AppProvider` > `ChatProvider` > `SpeechProvider` (both remounted with a key per pairing), a `Stack` with one `Stack.Protected` group per status (`unpaired`: welcome, scan, pair; `paired`; `signedOut`; `ready`: `(tabs)`, `approval/[id]`, `thread`, `picture`), and the `ENTRY` map that sends each status to its first screen. Over the ready screens: the approval banner, the toast and the starting and can't-reach screens. |
 | `src/app/(tabs)/` | Home (`index.tsx`), Chat, Approvals, Events (`events.tsx`: the My calendar, For you and All events tabs; My calendar's Agenda and Day), More (`more.tsx`), with a custom tab bar (`_layout.tsx`: the approvals badge and the working strip). |
 | `src/state/app.tsx` | `AppProvider`, `useApp`, `usePending`: the pairing, `status`, `connection`, the warm-up, the approvals poll, `decide`, the toast, and `load(c => ...)`, the way screens call the harness. |
 | `src/state/calendar.tsx` | `CalendarProvider`, `useCalendar`: the calendars, the events read for a range, `refresh`, `sync`, `save`, `remove`, and the held-event queue (`flush` when the computer is reachable). |
 | `src/state/discover.tsx` | `DiscoverProvider`, `useDiscover` (below `CalendarProvider`, keyed per pairing): the discovery status and newest digest (cached), the pool (not cached: up to 5,000 rows), watching a scout run or a read, `run`, `refreshPool`, `addCard`, `dismiss`, `addEvent`. |
+| `src/app/picture.tsx` | The picture viewer: one picture over the whole screen, so Back closes it. It has its own `GestureHandlerRootView` (the app's layout adds none). |
 | `src/app/music.tsx` | Music: the This week and Sonos tabs (`MusicWeek.tsx`, `SonosPanel.tsx`). |
 | `src/app/rooms/` | `index.tsx` the list (read every 10 s while open), `[id].tsx` a room (its menu, conversations, posting), `edit.tsx` New room, or a room's members with `?id=`. |
 | `src/app/routines/` | `index.tsx` the list (read every 15 s while open, 4 s while a run is going), `edit.tsx` new and edit (`?id=`). |
@@ -164,10 +183,11 @@ Run typecheck, lint and tests before calling any change done.
 | `src/app/discover/` | `[id].tsx` one event from All events, read with `GET /discover/events/{id}`. |
 | `src/app/event/` | `[id].tsx` the event's detail (Edit, Delete after a confirm); `edit.tsx` the editor for a new or existing event or a held one. |
 | `src/state/speech.tsx` | `SpeechProvider`, `useSpeech`: one `Speaker` (`src/lib/speaker.ts`) fed the app's state (the approvals, the bots' names, the screen shown, the app going to the background), the voice's download and removal, the speech switches, `say`, `stop`, `playBriefing`, `setViewingBot`. Inside `ChatProvider`, which tells it when a followed reply has ended and whether its message was sent from this phone (`onReplyFinished`). |
+| `src/state/uploads.ts` | `useUploads`, the thread screen's chips: uploads one at a time, removing (and deleting on the computer), holding a send's ids while it is on its way, and dropping the rest when the screen closes. |
 | `modules/phonon/` | A local Expo module (Android only): `PhononModule.kt` (load, speak through an `AudioTrack`, stop, `quiet`, `sha256`; one thread owns every Phonon call), `Cpu.kt` (the dotprod and fp16 check, `CpuTest`), `PhononTTS.kt` (xn-ptts's JNA wrapper), the prebuilt `libptts_ffi.so` for arm64-v8a and x86_64 in `jniLibs/` (built by `scripts/build-phonon.sh`; commit, flags and hashes in `PHONON.md`), and `index.ts`, which elsewhere (iOS, jest) answers not available. |
-| `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, the conversation shown for each bot (`conversations`), each bot's list of them (`lists`), the newest across bots (`recent`, read by `loadRecent`), `open`, `loadList` (the list only), `switchTo`, `openChat`, `isSwitching`, every reply being made (`running`, one `expo/fetch` stream a session), `syncSessions`, `send`, `stop`, `resume`, `retry`, `wrapUp`, and each bot's error and notice lines (`errorFor`, `noticeFor`). It lives above the screens so replies keep being followed when a thread is left. |
-| `src/lib/` | Pure modules, each with a test where it has logic: `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply, an exchange's outcome notes), `sessions.ts` (which sessions are followed and which belong to the conversation shown, what a stream's end means, a pause's buttons and why one was refused, a session's status word, the working strip's line), `conversations.ts` (what a conversation is called, the rows of the Conversations sheet and of Recent, when the shown one must be made current before a send, the chat a running session opens), `batch.ts` (gathering stream tokens between redraws), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice); discovery's: `discover.ts` (the times sent when a listing is added, how a listing's time and place read, the link rule, the FindLocal credit, watching a scout run, filtering the pool; a port of the desktop's `src/gui/events/discover.js` and `all-events.js`); `phones.ts` (the paired phones and the reach line, their dates), `knowledge.ts` (facts: grouping, search, where each came from), `briefings.ts` (the briefing's status, schedule words, the computer's checks and the one-time-a-day line editing; in part a port of the desktop's `briefings.js`), `notices.ts` (the text reminders' and morning digest's lines), `speakerSettings.ts` (Sonos and Wi-Fi speaker settings), `dream.ts` (dreaming's status and rules), `skillsPanel.ts` (SkillTuner's lines and the attach rules after an Approve, a port in part of the desktop's `skilltuner.js`), `calendarPanel.ts` (the Google calendars brought in), `ledger.ts` (the entries and their one-line data), `about.ts` (the `/health` lines), `music.ts` (the digest's cards, the Listen link, the want notes), `sonos.ts` (speakers into groups, the Favorites search, the volume step under the limit; in part a port of the desktop's `sonos-panel.js`), `rooms.ts` (reading a room, the floor line, member picks and their checks, the computer's refusals in the phone's words, adding a mention), `routines.ts` (the schedule in words, the card lines, the editor's checks and body, a bot's skills; in part a port of the desktop's `routine-schedule.js`); speech's: `speech.ts` (a reply as words to say, approval lines, the queue, when the briefing is due), `speaker.ts` (the `Speaker`: what is said, in what order, and when), `speechPrefs.ts` (the switches and the date the briefing last played on its own, per computer, outside the cache's prefix), `voice.ts` (the four pinned files, their download from the computer and checks), `fileDownload.ts` (expo-file-system: downloads and file operations). |
-| `src/components/` | `ui.tsx` (the building blocks: `T`, `Screen`, `Card`, `Button`, `BackHeader`...), `overlays.tsx`, `HoldToApprove.tsx`, `Markdown.tsx`, `QuestionFormCard.tsx`, `Icon.tsx`, `names.ts`, `DayView.tsx` (the Day grid), `Sheet.tsx` (`ConfirmSheet`, the bottom confirm for delete, discard, back and "Did you sign up?"; `ChoiceSheet`, a bottom list of choices), `AttachmentView.tsx` (a reply's attachment: a picture through the harness, else a card; chat and rooms), `ForYou.tsx` and `AllEvents.tsx` (the two discovery tabs), `MusicWeek.tsx` and `SonosPanel.tsx` (Music's tabs); `Underline` in `ui.tsx` is the tab strip Events and Music share. |
+| `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, the conversation shown for each bot (`conversations`), each bot's list of them (`lists`), the newest across bots (`recent`, read by `loadRecent`), `open`, `loadList` (the list only), `switchTo`, `openChat`, `isSwitching`, every reply being made (`running`, one `expo/fetch` stream a session), `syncSessions`, `send`, `stop`, `resume`, `retry`, `wrapUp` (`send` takes upload ids), and each bot's error and notice lines (`errorFor`, `noticeFor`). It lives above the screens so replies keep being followed when a thread is left. |
+| `src/lib/` | Pure modules, each with a test where it has logic (the device-side `files.ts` and `fileDownload.ts` have none): `chatFiles.ts` (the file rules, their sentences and the chips; a port of the desktop's `src/gui/chat-files.js` plus the phone's rules), `attachments.ts` (what a tap does, the routes, safe file names and types, which paths the viewer may fetch), `zoom.ts` (where a zoomed picture sits), `files.ts` (the camera and the pickers, fitting and converting a picture, download to the cache, open, share, save: every call into those packages), `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply, an exchange's outcome notes), `sessions.ts` (which sessions are followed and which belong to the conversation shown, what a stream's end means, a pause's buttons and why one was refused, a session's status word, the working strip's line), `conversations.ts` (what a conversation is called, the rows of the Conversations sheet and of Recent, when the shown one must be made current before a send, the chat a running session opens), `batch.ts` (gathering stream tokens between redraws), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice); discovery's: `discover.ts` (the times sent when a listing is added, how a listing's time and place read, the link rule, the FindLocal credit, watching a scout run, filtering the pool; a port of the desktop's `src/gui/events/discover.js` and `all-events.js`); `phones.ts` (the paired phones and the reach line, their dates), `knowledge.ts` (facts: grouping, search, where each came from), `briefings.ts` (the briefing's status, schedule words, the computer's checks and the one-time-a-day line editing; in part a port of the desktop's `briefings.js`), `notices.ts` (the text reminders' and morning digest's lines), `speakerSettings.ts` (Sonos and Wi-Fi speaker settings), `dream.ts` (dreaming's status and rules), `skillsPanel.ts` (SkillTuner's lines and the attach rules after an Approve, a port in part of the desktop's `skilltuner.js`), `calendarPanel.ts` (the Google calendars brought in), `ledger.ts` (the entries and their one-line data), `about.ts` (the `/health` lines), `music.ts` (the digest's cards, the Listen link, the want notes), `sonos.ts` (speakers into groups, the Favorites search, the volume step under the limit; in part a port of the desktop's `sonos-panel.js`), `rooms.ts` (reading a room, the floor line, member picks and their checks, the computer's refusals in the phone's words, adding a mention), `routines.ts` (the schedule in words, the card lines, the editor's checks and body, a bot's skills; in part a port of the desktop's `routine-schedule.js`); speech's: `speech.ts` (a reply as words to say, approval lines, the queue, when the briefing is due), `speaker.ts` (the `Speaker`: what is said, in what order, and when), `speechPrefs.ts` (the switches and the date the briefing last played on its own, per computer, outside the cache's prefix), `voice.ts` (the four pinned files, their download from the computer and checks), `fileDownload.ts` (expo-file-system: downloads and file operations). |
+| `src/components/` | `ui.tsx` (the building blocks: `T`, `Screen`, `Card`, `Button`, `BackHeader`...), `overlays.tsx`, `HoldToApprove.tsx`, `Markdown.tsx`, `QuestionFormCard.tsx`, `Icon.tsx`, `names.ts`, `DayView.tsx` (the Day grid), `Sheet.tsx` (`ConfirmSheet`, the bottom confirm for delete, discard, back and "Did you sign up?"; `ChoiceSheet`, a bottom list of choices, with optional icons), `AttachmentView.tsx` (a reply's attachment in chat and rooms: a picture that opens in the viewer, a file with its actions, a closed card for a page or a design), `ChipRow.tsx` (the chips), `SentFiles.tsx` (the owner's files in their bubble), `FileActions.tsx` (Open, Share and Save to phone, and their lines), `ForYou.tsx` and `AllEvents.tsx` (the two discovery tabs), `MusicWeek.tsx` and `SonosPanel.tsx` (Music's tabs); `Underline` in `ui.tsx` is the tab strip Events and Music share. |
 | `scripts/build-icons.mjs` | Writes `src/lib/icon-paths.ts` from `@fluentui/svg-icons` (a dev dependency; the output is committed). |
 | `assets/images/` | Icons, splash, the ensō. The app icon is the ZenBot logo (`src/assets/zenbot-logo.png` in the parent repo) on white: `icon.png` at 84% of the square, `android-icon-foreground.png` at 48% so a round launcher mask keeps the whole logo; no monochrome (themed) icon yet. |
 | `android/` | Generated by `expo run:android` (continuous native generation) and git-ignored. Never edit it: configure native behaviour in `app.json` and config plugins. |
@@ -190,14 +210,18 @@ Imports use the `@/` alias for `src/`.
   ZenBot on one other than 443 (`name:8443`, the desktop's default; `:443` is dropped); the app never talks to anything
   else. The pairing link's `host` carries that port, and the stored host and every request base keep it.
 - Routes the app uses: `/phones/pair`, `/health`, `/warmup`, `/approvals`, `/approvals/{id}/decide {approved}`,
-  `/orchestrate {text, new_topic}`, `/bots`, `/bots/{id}/tasks {task, conversation_id?, answers_to?}`,
+  `/orchestrate {text, new_topic, uploads?}`, `/bots`, `/bots/{id}/tasks {task, conversation_id?, answers_to?, uploads?}`,
+  `/uploads {name, data}` (POST, the bytes as base64), `/uploads/{id}` (GET, DELETE),
   `/bots/{id}/conversations` (GET, POST), `/bots/{id}/conversations/{c}/current`, `/conversations?limit=10`,
   `/conversations/{id}`, `/sessions`, `/sessions/{id}`, `/sessions/{id}/stop`,
-  `/sessions/{id}/resume`, `/sessions/{id}/retry`, `/sessions/{id}/wrap-up`, `/sessions/{id}/events`, `/morning/agenda`, `/morning/forecast`, `/calendar/events?start=&end=` (GET), `/calendar/events` (POST) and `/calendar/events/{id}` (PUT, DELETE), `/calendar/calendars`, `/calendar/status`, `/calendar/sync`, `/conversations/{c}/attachments/{a}?w=960`, `/discover/status`, `/discover/digests?limit=5`, `/discover/run`, `/discover/cards/{id}/add {start, end}`, `/discover/cards/{id}/dismiss`, `/discover/images/{card}`, `/discover/events`, `/discover/events/{id}`, `/discover/events/{id}/image`, `/discover/events/{id}/add {start, end}`, `/discover/refresh`, `/phones` (GET), `/phones/{id}` (DELETE), `/phones/revoke-all`, `/tailscale/status`, `/memory?namespace=shared` (GET), `/memory/{id}` (DELETE), `/routines` (GET, POST), `/routines/{id}` (PUT, DELETE), `/routines/{id}/run`, `/routines/store`, `/skills`, `/music/status`, `/music/digests?limit=20`, `/music/digests/{id}/read`, `/music/cards/{id}/reaction` (PUT), `/music/cards/{id}/want` (POST, DELETE), `/music/covers/{id}`, `/sonos/rooms`, `/sonos/favorites`, `/sonos/play`, `/sonos/control`, `/sonos/volume`, `/sonos/status`, `/sonos/settings` (PUT), `/sonos/discover`, `/speakers/status`, `/speakers/settings` (PUT), `/speakers/default` (PUT), `/speakers/look`, `/briefings` (GET), `/briefings/morning` (PUT, DELETE), `/briefings/morning/play`, `/telnyx/status`, `/telnyx/test`, `/morning/settings` (GET), `/dream/status`, `/dream/settings` (PUT), `/dream/run`, `/dream/facts`, `/skills`, `/skilltuner/status`, `/skilltuner/settings` (PUT), `/skilltuner/suggestions`, `/skilltuner/suggestions/{id}/approve`, `/skilltuner/suggestions/{id}/reject`, `/fits/{id}/confirm`, `/fits/{id}/deny`, `/bots/{id}` (PATCH, only `skills`), `/calendar/calendars/{id}` (PUT, only `selected`), `/ledger?n=&kind=`, `/rooms` (GET, POST `{name, members}`), `/rooms/{id}` (DELETE), `/rooms/{id}/turn`, `/rooms/{id}/posts {text, reply_to, author}`, `/rooms/{id}/members` (PUT), `/rooms/{id}/archived` (PUT), `/rooms/{id}/conversations` (POST), `/rooms/{id}/conversations/{c}/current`, `/rooms/{id}/attachments/{a}?w=960`, `/speech/narrate {text}`, `/speech/phone/status`, `/speech/phone/download`, `/speech/phone/files/{name}` (a download, through `Client.download`), `/briefings/morning/text`.
+  `/sessions/{id}/resume`, `/sessions/{id}/retry`, `/sessions/{id}/wrap-up`, `/sessions/{id}/events`, `/morning/agenda`, `/morning/forecast`, `/calendar/events?start=&end=` (GET), `/calendar/events` (POST) and `/calendar/events/{id}` (PUT, DELETE), `/calendar/calendars`, `/calendar/status`, `/calendar/sync`, `/conversations/{c}/attachments/{a}` (`?w=960` in the thread, `?w=2560` in the viewer, no `w` for the original), `/discover/status`, `/discover/digests?limit=5`, `/discover/run`, `/discover/cards/{id}/add {start, end}`, `/discover/cards/{id}/dismiss`, `/discover/images/{card}`, `/discover/events`, `/discover/events/{id}`, `/discover/events/{id}/image`, `/discover/events/{id}/add {start, end}`, `/discover/refresh`, `/phones` (GET), `/phones/{id}` (DELETE), `/phones/revoke-all`, `/tailscale/status`, `/memory?namespace=shared` (GET), `/memory/{id}` (DELETE), `/routines` (GET, POST), `/routines/{id}` (PUT, DELETE), `/routines/{id}/run`, `/routines/store`, `/skills`, `/music/status`, `/music/digests?limit=20`, `/music/digests/{id}/read`, `/music/cards/{id}/reaction` (PUT), `/music/cards/{id}/want` (POST, DELETE), `/music/covers/{id}`, `/sonos/rooms`, `/sonos/favorites`, `/sonos/play`, `/sonos/control`, `/sonos/volume`, `/sonos/status`, `/sonos/settings` (PUT), `/sonos/discover`, `/speakers/status`, `/speakers/settings` (PUT), `/speakers/default` (PUT), `/speakers/look`, `/briefings` (GET), `/briefings/morning` (PUT, DELETE), `/briefings/morning/play`, `/telnyx/status`, `/telnyx/test`, `/morning/settings` (GET), `/dream/status`, `/dream/settings` (PUT), `/dream/run`, `/dream/facts`, `/skills`, `/skilltuner/status`, `/skilltuner/settings` (PUT), `/skilltuner/suggestions`, `/skilltuner/suggestions/{id}/approve`, `/skilltuner/suggestions/{id}/reject`, `/fits/{id}/confirm`, `/fits/{id}/deny`, `/bots/{id}` (PATCH, only `skills`), `/calendar/calendars/{id}` (PUT, only `selected`), `/ledger?n=&kind=`, `/rooms` (GET, POST `{name, members}`), `/rooms/{id}` (DELETE), `/rooms/{id}/turn`, `/rooms/{id}/posts {text, reply_to, author}`, `/rooms/{id}/members` (PUT), `/rooms/{id}/archived` (PUT), `/rooms/{id}/conversations` (POST), `/rooms/{id}/conversations/{c}/current`, `/rooms/{id}/attachments/{a}` (the same three forms), `/speech/narrate {text}`, `/speech/phone/status`, `/speech/phone/download`, `/speech/phone/files/{name}` (a download, through `Client.download`), `/briefings/morning/text`.
 - `/orchestrate` answers an outcome: `task` (the phone itself posts the task to ZenBot's `/bots/{id}/tasks` and follows
   the session that answers; the outcome carries no session), `room` (open that room; with no `room_id`, say it went to a
   room) or `studio` (the phone itself posts the task to `bot_id` with `conversation_id`, then says to follow it on
   the computer).
+- A request that carries files has a longer limit than the 15 s default: 120 s for `POST /uploads`, 60 s for a task or
+  `/orchestrate` with `uploads`, since the computer reads the files before it answers. A file is fetched with
+  `Client.download`.
 - A session's event stream is read with `expo/fetch` (EventSource cannot send the header). The harness replays every
   event from the start on each connection, so `followSession` dedupes by id; the stream ends after `end`. `token`
   frames carry the words as they are written, are never replayed and have no id, so `followSession` reports `reopen` on
@@ -218,8 +242,20 @@ Imports use the `@/` alias for `src/`.
   log, an error message, a URL or the screen; only in the `Authorization` header. `cache.ts` never holds it.
 - **Bot replies are untrusted.** `markdown.ts` uses only marked's tokenizer, never its HTML: raw HTML shows as text, an
   image shows as its address and is never fetched, and a link shows its full real address and opens only when it is
-  `http` or `https` (`openable`). Pictures load only from the harness's attachment route with the bearer. Don't add a
-  WebView or an HTML renderer for replies.
+  `http` or `https` (`openable`). A chat's or a room's pictures load only from the harness's attachment routes and
+  `/uploads/{id}`, with the bearer (a chip's thumbnail is the phone's own file). Don't add a WebView or an HTML
+  renderer for replies.
+- **The picture viewer fetches only attachment and upload paths** (`isAttachmentPath`). Any app can open it with a link
+  of its own, and another path could send the bearer to another host. Keep the check on everything it fetches.
+- **Files.** A file from a bot is written only to the app's cache and to a folder the owner picks, under a name made
+  safe by `cacheName`, and Save never replaces a file there. Open and Share pass the type worked out from the suffix
+  (`mimeFor`). Keep the limits and sentences in `chatFiles.ts` equal to the desktop's and the harness's.
+- **A send's files.** The chips and the draft clear only when `send` calls `onTaken`: `send` also resolves when nothing
+  was sent. A file removed while the send waits does not go, and an id a send has taken is not deleted while it is on
+  its way.
+- **Native modules.** `expo-image-picker`, `expo-document-picker`, `expo-image-manipulator` and `expo-sharing` are
+  native: an app built before they were added needs a new build (`npm run android`). The picker's plugin in `app.json`
+  turns the microphone permission off; no storage permission is asked for.
 - **Words streamed before a pause, a retry or a dropped connection are never kept as part of the reply: they are dropped when the task pauses or the stream opens again.**
 - **Conversations follow the computer.** The thread shows a bot's current conversation; the owner's pick is made
   current there before it is shown; a task for the thread's own bot carries the id of the conversation shown, when one
@@ -404,10 +440,41 @@ against a real harness. Still to be seen:
 16. A chat opened from Recent, the strip or Home at a conversation that cannot be opened: the line saying so is there.
 17. A reply that finishes while the phone is out of touch: on return it shows, and the "Lost touch" line goes.
 
+Attachments (2026-12-25): the rules in `src/lib` have run in unit tests; none of it has been run on a phone or an
+emulator, or against a real harness. It needs a new build first. Still to be seen:
+
+1. A camera photo, sent; and the line shown when the camera is refused.
+2. Several photos picked at once.
+3. A HEIC photo, converted and accepted.
+4. A PDF picked from Files.
+5. An 11th file is refused.
+6. A 5th picture holds Send.
+7. A refused kind shows its sentence.
+8. A chip removed while it uploads.
+9. Send stays off while a file uploads.
+10. A message to ZenBot with files and no text.
+11. A message ZenBot hands to a room, with a file.
+12. The note for a bot whose model cannot see pictures.
+13. The viewer's pinch, drag and double tap.
+14. Open for a PDF.
+15. Share for a PDF.
+16. Save to phone for a PDF, then again into the same folder: the second is named `(2)`.
+
+Known limits of attachments:
+
+- An upload cannot be cancelled once it is on its way; removing its chip deletes the upload when it lands.
+- If the computer takes a message but its answer is lost, the phone shows a failed send while the task runs, as it
+  does for text.
+- A picture is converted on the phone, so the computer never sees the camera's original file.
+- When ZenBot hands a message to the design studio, the note left in ZenBot's thread does not list the files; they show
+  in the design bot's conversation.
+- Android can close the app while the camera app is open, on a phone short of memory. The photo is then lost.
+- A save that fails part-way can leave a cut-off file in the chosen folder.
+- A downloaded copy stays in the app's cache until Android clears it; signing out does not remove it.
+
 The harness's Tailscale side has not been seen to fail on a real phone. The signed-out screen has run only in its
 unit tests. `react-native-reanimated`, `react-native-worklets` and
-`react-native-gesture-handler` come from the Expo template and are not used by the app's own code; whether Expo
-Router needs them is unchecked.
+`react-native-gesture-handler` come from the Expo template; the app's own code uses them only in the picture viewer.
 
 ## Git
 
