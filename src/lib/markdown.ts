@@ -26,6 +26,12 @@ export type Block =
 
 const MAX_DEPTH = 8;
 
+const PROSE = new Set(['', 'text', 'plaintext', 'txt', 'prompt', 'markdown', 'md']);
+
+/** A code block with no language, or a plain-text one (a prompt, a message to paste), wraps its lines; real code
+ *  keeps them and scrolls. The desktop's rule (`src/gui/copy.js`). */
+export const isProse = (lang: string): boolean => PROSE.has(lang.toLowerCase());
+
 /** The address a link may open: http and https only. Anything else is shown and never opened. */
 export function openable(href: string): boolean {
   return /^https?:\/\/[^\s]+$/i.test(href);

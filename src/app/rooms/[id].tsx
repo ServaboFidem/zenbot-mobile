@@ -10,6 +10,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttachmentView } from '@/components/AttachmentView';
+import { CopyButton } from '@/components/CopyButton';
 import { Icon } from '@/components/Icon';
 import { LiveView, type Acted } from '@/components/LiveView';
 import { Markdown } from '@/components/Markdown';
@@ -379,10 +380,13 @@ function PostView({ p, room, bots, headers, url, live, closed, onReply, onAnswer
         <AttachmentView key={a.id} a={a} who={name} headers={headers} url={url}
           src={`/rooms/${encodeURIComponent(room.id)}/attachments/${encodeURIComponent(a.id)}`} />
       ))}
-      <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${name}`} onPress={onReply} hitSlop={8}
-        style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, marginLeft: -12 }}>
-        <T muted style={{ fontSize: 13, fontWeight: '600' }}>Reply</T>
-      </Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${name}`} onPress={onReply} hitSlop={8}
+          style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, marginLeft: -12 }}>
+          <T muted style={{ fontSize: 13, fontWeight: '600' }}>Reply</T>
+        </Pressable>
+        {!!text && <CopyButton compact text={text} label="Copy reply" />}
+      </View>
     </View>
   );
 }

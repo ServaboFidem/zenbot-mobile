@@ -1,4 +1,4 @@
-import { openable, parseMarkdown } from './markdown';
+import { isProse, openable, parseMarkdown } from './markdown';
 
 describe('parseMarkdown', () => {
   it('keeps raw HTML as text', () => {
@@ -27,4 +27,16 @@ describe('parseMarkdown', () => {
     expect(openable('javascript:alert(1)')).toBe(false);
     expect(openable('file:///etc/passwd')).toBe(false);
   });
+});
+
+describe('isProse', () => {
+  it('is the desktop rule: no language or a plain-text one wraps', () => {
+    for (const lang of ['', 'text', 'plaintext', 'txt', 'prompt', 'markdown', 'md', 'TXT', 'Prompt']) expect(isProse(lang)).toBe(true);
+    for (const lang of ['python', 'js', 'json', 'question-form', 'sh']) expect(isProse(lang)).toBe(false);
+  });
+});
+
+it('keeps a code block exactly: inner blank lines and leading spaces, no fence, no language line', () => {
+  const [b] = parseMarkdown('```py\ndef f():\n\n    return 1\n```');
+  expect(b).toEqual({ type: 'code', lang: 'py', text: 'def f():\n\n    return 1' });
 });

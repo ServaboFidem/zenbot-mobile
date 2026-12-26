@@ -2,12 +2,12 @@
 // was started here or on the computer: its tool steps, the approval it waits on, its text as it is written, and why it
 // is paused. A finished one says how it ended. The header's Conversations button starts a new conversation or goes back
 // to an earlier one.
-import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CopyButton } from '@/components/CopyButton';
 import { Icon } from '@/components/Icon';
 import { AttachmentView } from '@/components/AttachmentView';
 import { ChipRow } from '@/components/ChipRow';
@@ -48,7 +48,7 @@ export default function Thread() {
     bots, conversations, lists, isSwitching, running, sending, errorFor, noticeFor, open, loadList, switchTo, send, syncSessions, stop, resume, retry, wrapUp,
     clearError, loadBots,
   } = useChat();
-  const { client, approvals, connection, showToast } = useApp();
+  const { client, approvals, connection } = useApp();
   const speech = useSpeech();
   const { setViewingBot, stop: stopSpeech } = speech;
   const canRead = speech.available && speech.voice.state === 'ready';
@@ -262,8 +262,7 @@ export default function Thread() {
               approvalWhat={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }}
               onAction={key => act(x.session_id, key)}
               onAnswer={text => sendApart(text, { answersTo: x.session_id })}
-              onRetry={() => void sendApart(x.user, { uploads: x.files?.map(f => f.id), fileNames: x.files?.map(f => f.name) })}
-              onCopy={async text => { await Clipboard.setStringAsync(text); showToast('Copied.'); }} />
+              onRetry={() => void sendApart(x.user, { uploads: x.files?.map(f => f.id), fileNames: x.files?.map(f => f.name) })} />
           ))}
           {!opening && live && !exchanges.some(x => x.session_id === live.sessionId) && (
             <Fragment key={live.sessionId}>
@@ -366,10 +365,10 @@ function UserBubble({ x, inert, imageHeaders, imageUrl }: {
   );
 }
 
-function ExchangeView({ x, convId, botName, live, refused, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry, onCopy }: {
+function ExchangeView({ x, convId, botName, live, refused, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry }: {
   x: Exchange; convId: string; botName: string; live: Live | null; refused: string; last: boolean; busy: boolean; answered: string | null;
   imageHeaders: Record<string, string>; imageUrl: (path: string) => string; approvalWhat: (id: string) => string;
-  onAction: (key: PauseAction) => Promise<Acted>; onAnswer: (text: string) => Promise<void>; onRetry: () => void; onCopy: (text: string) => void;
+  onAction: (key: PauseAction) => Promise<Acted>; onAnswer: (text: string) => Promise<void>; onRetry: () => void;
 }) {
   const t = useTheme();
   const who = x.bot_name || botName;
@@ -426,7 +425,7 @@ function ExchangeView({ x, convId, botName, live, refused, last, busy, answered,
           {!!x.context_overrun && <T muted style={{ fontSize: 13 }}>{OVERRUN_NOTICE}</T>}
           {(copies || !!x.set_aside) && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              {copies && <IconButton name="copy" label="Copy reply" size={36} color={t.muted} onPress={() => onCopy(x.reply)} />}
+              {copies && <CopyButton compact text={x.reply} label="Copy reply" />}
               {!!x.set_aside && <T muted style={{ fontSize: 13 }}>Set aside</T>}
             </View>
           )}

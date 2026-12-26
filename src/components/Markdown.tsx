@@ -1,9 +1,10 @@
 // Draws a reply's Markdown as native text. Nothing here renders HTML or loads anything: see lib/markdown.ts.
 // A link shows its text and then its full real address; only http and https open, in the phone's browser.
 import { Fragment, useMemo, type ReactNode } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, ScrollView, Text, View } from 'react-native';
 
-import { openable, parseMarkdown, plainOf, type Block, type Inline } from '@/lib/markdown';
+import { CopyButton } from '@/components/CopyButton';
+import { isProse, openable, parseMarkdown, plainOf, type Block, type Inline } from '@/lib/markdown';
 import type { QuestionForm } from '@/lib/question-form';
 import { MONO, useTheme, type Theme } from '@/lib/theme';
 
@@ -34,17 +35,31 @@ function inlines(c: Inline[], t: Theme, key = ''): ReactNode[] {
   });
 }
 
+function CodeBlock({ b, t }: { b: Extract<Block, { type: 'code' }>; t: Theme }) {
+  const style = { fontFamily: MONO, fontSize: 13, lineHeight: 20, color: t.ink } as const;
+  return (
+    <View style={{ backgroundColor: t.code, borderRadius: 8, borderWidth: 1, borderColor: t.border }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderBottomWidth: 1, borderBottomColor: t.border }}>
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: t.muted }}>{b.lang}</Text>
+        <CopyButton text={b.text} label="Copy" />
+      </View>
+      {isProse(b.lang) ? (
+        <Text selectable style={[style, { padding: 12 }]}>{b.text}</Text>
+      ) : (
+        <ScrollView horizontal contentContainerStyle={{ padding: 12 }}>
+          <Text selectable style={style}>{b.text}</Text>
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
 function BlockView({ b, t, renderForm }: { b: Block; t: Theme; renderForm?: (f: QuestionForm) => ReactNode }) {
   const body = { color: t.ink, fontSize: 15, lineHeight: 22 } as const;
   switch (b.type) {
     case 'p': return <Text selectable style={body}>{inlines(b.c, t)}</Text>;
     case 'h': return <Text selectable style={[body, { fontWeight: '600', fontSize: b.level <= 2 ? 17 : 15, marginTop: 4 }]}>{inlines(b.c, t)}</Text>;
-    case 'code':
-      return (
-        <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 20, color: t.ink, backgroundColor: t.code, borderRadius: 8, borderWidth: 1, borderColor: t.border, padding: 12 }}>
-          {b.text}
-        </Text>
-      );
+    case 'code': return <CodeBlock b={b} t={t} />;
     case 'list':
       return (
         <View style={{ gap: 4 }}>
