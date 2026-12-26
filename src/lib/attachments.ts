@@ -77,7 +77,8 @@ export const viewerRoute = (p: ViewerParams) => ({
   params: { show: encodeURIComponent(p.show), original: encodeURIComponent(p.original), name: encodeURIComponent(p.name) },
 });
 
-const ID = "[\\w.!~*'()%-]+"; // what encodeURIComponent leaves
+// what encodeURIComponent leaves, but not `.` or `..` (`%2e` is a dot too): a URL resolves those to another route
+const ID = "(?!(?:\\.|%2[eE]){1,2}(?:[/?]|$))[\\w.!~*'()%-]+";
 const ATTACHMENT_PATH = new RegExp(`^/(?:uploads/${ID}|(?:conversations|rooms)/${ID}/attachments/${ID})(?:\\?w=\\d+)?$`);
 
 /** Whether the viewer may fetch `path`. Any app on the phone can open the viewer with a link of its own, and a path

@@ -81,7 +81,7 @@ export function FilePressable({ path, name, children }: {
   const [choosing, setChoosing] = useState(false);
   return (
     <View style={{ gap: 4 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${name}`} accessibilityState={{ disabled: busy, busy }} disabled={busy}
+      <Pressable accessibilityRole="button" accessibilityLabel={busy ? `${name}, getting the file` : `Open ${name}`} accessibilityState={{ disabled: busy, busy }} disabled={busy}
         onPress={() => setChoosing(true)} style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}>
         {children(busy)}
       </Pressable>

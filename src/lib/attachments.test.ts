@@ -59,6 +59,13 @@ test('isAttachmentPath', () => {
     '/uploads/', '/uploads/a/b', '/uploads/a?token=1', '/uploads/a\n', '/vault/secret.png', '']) {
     expect(isAttachmentPath(path)).toBe(false);
   }
+  // dot segments, which a URL resolves to another route on the computer; `%2e` is a dot there too
+  for (const path of ['/uploads/.', '/uploads/..', '/uploads/..?w=2560', '/uploads/%2e%2E', '/uploads/.%2e', '/conversations/c1/attachments/%2e%2e',
+    '/conversations/../attachments/x', '/rooms/%2E/attachments/x']) {
+    expect(isAttachmentPath(path)).toBe(false);
+  }
+  // dots inside a longer id are only dots
+  for (const path of ['/uploads/a..b', '/uploads/...', '/uploads/.a']) expect(isAttachmentPath(path)).toBe(true);
 });
 
 test('downloadLine', () => {
