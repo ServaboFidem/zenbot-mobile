@@ -44,6 +44,11 @@ test('kinds', () => {
   expect(pickedKind(pic({ name: 'noname', type: '' }))).toBeNull();
 });
 
+test('a type that names a property every object has is an unknown type', () => {
+  expect(pickedKind(pic({ name: 'x.pdf', type: 'constructor' }))).toBe('document');
+  expect(pickedKind(pic({ name: 'x.bin', type: 'constructor' }))).toBeNull();
+});
+
 test('precheck', () => {
   expect(precheck(doc({ size: DOCUMENT_MAX }))).toBeNull();
   expect(precheck(doc({ size: 20_000_001 }))).toBe(TOO_LARGE);
@@ -58,6 +63,8 @@ test('upload names', () => {
   expect(uploadName(pic({ name: 'shot.png', type: 'image/png' }))).toBe('shot.png');
   expect(uploadName(pic({ name: 'shot', type: 'image/png' }))).toBe('shot.png');
   expect(uploadName(pic({ name: '', type: 'image/jpeg' }))).toBe('photo.jpg');
+  expect(uploadName({ uri: 'x', name: '', type: 'image/png', size: 1 })).toBe('photo.png');
+  expect(uploadName(pic({ name: '.png', type: 'image/png' }))).toBe('photo.png'); // a suffix and no name
   expect(uploadName(pic({ name: 'sticker', type: 'image/webp' }))).toBe('sticker.webp');
   expect(uploadName(pic({ name: 'x.webp', type: 'image/webp' }))).toBe('x.webp');
   expect(uploadName(pic({ name: '', type: 'image/webp' }))).toBe('picture.webp');

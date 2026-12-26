@@ -31,9 +31,10 @@ export interface Picked { uri: string; name: string; type: string; size: number;
 type Kind = 'convert' | 'asis' | 'document';
 
 // A phone takes HEIC too, because it converts before sending; a GIF has no entry, as it may be animated.
-const PICTURE_TYPES: Record<string, Kind> = {
-  'image/png': 'convert', 'image/jpeg': 'convert', 'image/heic': 'convert', 'image/heif': 'convert', 'image/webp': 'asis',
-};
+// a Map, because a picker's type such as 'constructor' would find an inherited key in an object
+const PICTURE_TYPES = new Map<string, Kind>([
+  ['image/png', 'convert'], ['image/jpeg', 'convert'], ['image/heic', 'convert'], ['image/heif', 'convert'], ['image/webp', 'asis'],
+]);
 const PICTURE_SUFFIXES: Record<string, Kind> = {
   '.png': 'convert', '.jpg': 'convert', '.jpeg': 'convert', '.heic': 'convert', '.heif': 'convert', '.webp': 'asis',
 };
@@ -50,7 +51,7 @@ function typeOf(f: Picked): string {
 export function pickedKind(f: Picked): Kind | null {
   const type = typeOf(f);
   const end = suffix(f.name);
-  const picture = type ? PICTURE_TYPES[type] : PICTURE_SUFFIXES[end];
+  const picture = type ? PICTURE_TYPES.get(type) : PICTURE_SUFFIXES[end];
   if (picture) return picture;
   if (type === 'image/gif') return null;
   return DOCUMENT_SUFFIXES.includes(end) ? 'document' : null;
@@ -71,7 +72,6 @@ export function uploadName(f: Picked): string {
   const name = f.name.trim();
   const kind = pickedKind(f);
   if (kind === 'convert') {
-    if (!name) return 'photo.jpg';
     // the suffix follows what the picture is saved as, not what it was picked as
     return `${name.slice(0, name.length - suffix(name).length) || 'photo'}.${saveFormat(f) === 'png' ? 'png' : 'jpg'}`;
   }
