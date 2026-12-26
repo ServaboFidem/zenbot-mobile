@@ -1,6 +1,6 @@
 # Rendering polish (parity phase 5): design
 
-Status: written 2026-12-26, waiting for the owner's approval.
+Status: written 2026-12-26, approved by the owner 2026-12-26, built on `feat/rendering-polish`.
 
 ## Intent
 
@@ -99,6 +99,9 @@ keeps `Markdown` free of app state.
 - At most the first 100 rows are drawn. Under a longer table a muted line says "<n> more rows are not shown. Copy the
   reply to see them all." (singular: "1 more row is not shown."). This is my call, to keep a very large table from
   freezing the thread.
+- At most the first 20 columns are drawn. Under the rows line a muted line says "<n> more columns are not shown. Copy
+  the reply to see them all." (singular: "1 more column is not shown. Copy the reply to see them all."). This was added
+  during the build, because rows alone did not bound a table.
 - A table can sit inside a list item or a quote, as any block can.
 - Speech: a table says "a table", as a code block says "a code block".
 
@@ -139,6 +142,9 @@ keeps `Markdown` free of app state.
     run out, so the phone cannot tell whether the write landed): "Your computer did not answer. Check Knowledge
     before trying again."
   - signed out: nothing of its own; the app's Signed out screen takes over, as for every request.
+- A computer error (status 500 or more) always says "That did not work. Check Knowledge before trying again.", even
+  when it has a sentence.
+- A failure that arrives after the thread screen closed shows its line as a toast.
 - The state per session id (`idle`, `busy`, `done`, or a line) and the line for each failure live in
   `src/lib/remember.ts`, with the request body (`rememberBody`), so they are tested without a phone. The thread
   screen holds the state.

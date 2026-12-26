@@ -68,6 +68,7 @@ export default function Thread() {
   // where each reply's Remember this stands, by session id; kept until the screen closes
   const [remembering, setRemembering] = useState<Record<string, Remembering>>({});
   const remembered = useRef(remembering); // the same, read at once: a second press can come before the state lands
+  const gone = useRef(false); // the screen has closed, so a line under a reply would never be seen
   const scroll = useRef<ScrollViewInstance>(null);
   const end = useRef({ follow: true, y: 0 }); // whether new text scrolls the thread, and where it was scrolled to last
   const bot = bots.find(b => b.id === botId);
@@ -110,6 +111,10 @@ export default function Thread() {
   }, [botId, setViewingBot]));
 
   const toEnd = () => setTimeout(() => { if (end.current.follow) scroll.current?.scrollToEnd({ animated: true }); }, 50);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; };
+  }, []);
   useEffect(() => { end.current.follow = true; }, [botId, convId]);
   useEffect(() => { toEnd(); }, [convId, opening, exchanges.length, shownLength, stepCount, pausedCount, live?.live.paused, refusal]);
 
@@ -194,7 +199,8 @@ export default function Thread() {
     setRemembering(next);
   };
 
-  /** Stores a reply as a fact on the computer; what became of it shows on its button and under it. */
+  /** Stores a reply as a fact on the computer; what became of it shows on its button and under it. A failure that
+   *  arrives after the screen closed shows as a toast. */
   const remember = async (x: Exchange) => {
     if (!mayPress(remembered.current[x.session_id])) return;
     mark(x.session_id, 'busy');
@@ -205,6 +211,7 @@ export default function Thread() {
     } catch (e) {
       const line = rememberFailure(e);
       mark(x.session_id, line ? { line } : undefined);
+      if (gone.current && line) showToast(line);
     }
   };
 

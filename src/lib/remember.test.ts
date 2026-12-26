@@ -31,6 +31,10 @@ describe('rememberFailure', () => {
     expect(rememberFailure(new HttpError(500, ''))).toBe('That did not work. Check Knowledge before trying again.');
     expect(rememberFailure(new Error('boom'))).toBe('That did not work. Check Knowledge before trying again.');
   });
+  it('warns on any computer error, and shows a refusal below 500', () => {
+    expect(rememberFailure(new HttpError(500, 'Internal error'))).toBe('That did not work. Check Knowledge before trying again.');
+    expect(rememberFailure(new HttpError(409, 'Busy.'))).toBe('Busy.');
+  });
   it('leaves signed out to the app', () => {
     expect(rememberFailure(new SignedOut())).toBe('');
   });

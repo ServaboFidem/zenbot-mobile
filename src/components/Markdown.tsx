@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Linking, ScrollView, Text, View } from 'react-native';
 
 import { CopyButton } from '@/components/CopyButton';
-import { isProse, openable, parseMarkdown, plainOf, type Block, type Inline, type TableBlock } from '@/lib/markdown';
+import { isProse, langWord, openable, parseMarkdown, plainOf, type Block, type Inline, type TableBlock } from '@/lib/markdown';
 import type { QuestionForm } from '@/lib/question-form';
 import { fillWidths, moreColsLine, moreRowsLine, shownCols, shownRows, tableWidths } from '@/lib/tableLayout';
 import { MONO, useTheme, type Theme } from '@/lib/theme';
@@ -41,13 +41,13 @@ function CodeBlock({ b, t }: { b: Extract<Block, { type: 'code' }>; t: Theme }) 
   return (
     <View style={{ backgroundColor: t.code, borderRadius: 8, borderWidth: 1, borderColor: t.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderBottomWidth: 1, borderBottomColor: t.border }}>
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: t.muted }}>{b.lang}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: t.muted }}>{langWord(b.lang)}</Text>
         <CopyButton text={b.text} label="Copy" />
       </View>
       {isProse(b.lang) ? (
         <Text selectable style={[style, { padding: 12 }]}>{b.text}</Text>
       ) : (
-        <ScrollView horizontal contentContainerStyle={{ padding: 12 }}>
+        <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12 }}>
           <Text selectable style={style}>{b.text}</Text>
         </ScrollView>
       )}
@@ -71,7 +71,7 @@ function TableView({ b, t }: { b: TableBlock; t: Theme }) {
   );
   return (
     <View style={{ gap: 4 }}>
-      <ScrollView horizontal onLayout={e => setAvailable(e.nativeEvent.layout.width)}>
+      <ScrollView horizontal keyboardShouldPersistTaps="handled" onLayout={e => setAvailable(e.nativeEvent.layout.width)}>
         <View>
           {row(shownCols(b.head), -1, true)}
           {shownRows(b).map((r, n) => row(r, n))}

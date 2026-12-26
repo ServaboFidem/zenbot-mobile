@@ -1,4 +1,4 @@
-import { isProse, openable, parseMarkdown, plainOf } from './markdown';
+import { isProse, langWord, openable, parseMarkdown, plainOf } from './markdown';
 
 describe('parseMarkdown', () => {
   it('keeps raw HTML as text', () => {
@@ -31,8 +31,17 @@ describe('parseMarkdown', () => {
 
 describe('isProse', () => {
   it('is the desktop rule: no language or a plain-text one wraps', () => {
-    for (const lang of ['', 'text', 'plaintext', 'txt', 'prompt', 'markdown', 'md', 'TXT', 'Prompt']) expect(isProse(lang)).toBe(true);
-    for (const lang of ['python', 'js', 'json', 'question-form', 'sh']) expect(isProse(lang)).toBe(false);
+    for (const lang of ['', 'text', 'plaintext', 'txt', 'prompt', 'markdown', 'md', 'TXT', 'Prompt', 'text title', 'md foo']) expect(isProse(lang)).toBe(true);
+    for (const lang of ['python', 'js', 'json', 'question-form', 'sh', 'python title="x.py"']) expect(isProse(lang)).toBe(false);
+  });
+});
+
+describe('langWord', () => {
+  it('is the first word of the info string, as written', () => {
+    expect(langWord('Python title="x.py"')).toBe('Python');
+    expect(langWord('  md\tfoo ')).toBe('md');
+    expect(langWord('js')).toBe('js');
+    expect(langWord('')).toBe('');
   });
 });
 

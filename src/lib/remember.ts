@@ -21,11 +21,12 @@ export function rememberBody(x: Pick<Exchange, 'reply' | 'session_id'>) {
   };
 }
 
-/** The line to show under the reply, or '' when the app's own screen says it (signed out). */
+/** The line to show under the reply, or '' when the app's own screen says it (signed out). A computer error (5xx)
+ *  may have come after the write, so its sentence gives way to the warning. */
 export function rememberFailure(e: unknown): string {
   if (e instanceof SignedOut) return '';
   if (e instanceof Unreachable) return 'Your computer did not answer. Check Knowledge before trying again.';
-  if (e instanceof HttpError && e.detail) {
+  if (e instanceof HttpError && e.status < 500 && e.detail) {
     return e.status === 422 && e.detail.startsWith('blocked at ingest')
       ? 'Not remembered: it looks like it holds a secret.'
       : e.detail;

@@ -35,7 +35,10 @@ const PROSE = new Set(['', 'text', 'plaintext', 'txt', 'prompt', 'markdown', 'md
 
 /** A code block with no language, or a plain-text one (a prompt, a message to paste), wraps its lines; real code
  *  keeps them and scrolls. The desktop's rule (`src/gui/copy.js`). */
-export const isProse = (lang: string): boolean => PROSE.has(lang.toLowerCase());
+export const isProse = (lang: string): boolean => PROSE.has(langWord(lang).toLowerCase());
+
+/** The first word of a fence's info string, as written: the language, without a title or other words after it. */
+export const langWord = (lang: string): string => lang.trim().split(/\s+/)[0];
 
 /** The address a link may open: http and https only. Anything else is shown and never opened. */
 export function openable(href: string): boolean {

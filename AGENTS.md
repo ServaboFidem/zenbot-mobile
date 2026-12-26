@@ -33,8 +33,9 @@ contract this app is built against. The design the app follows is the Claude Des
   A finished exchange says how it ended (Cut short with "Why this stopped", Stopped, Interrupted, This task failed,
   with Retry when the newest one was stopped, interrupted or failed), says when earlier turns could not be summarised,
   and marks a set-aside one. A reply's Copy reply, and the Copy on each code block, puts the text on the phone's
-  clipboard and says "Copied" (or "Couldn't copy") for a moment. A code block has a bar with its language and Copy; one
-  with no language or a plain-text one (`isProse`, the desktop's rule) wraps its lines, any other scrolls sideways.
+  clipboard and says "Copied" (or "Couldn't copy") for a moment. A code block has a bar with its language and Copy, the
+  language being the first word after the fence, which the bar shows. Wrapping goes by that word: a block with none or a
+  plain-text one (`isProse`, the desktop's rule) wraps its lines, any other scrolls sideways.
   A table shows as a grid that scrolls sideways, its columns growing to fill the message when they are narrower than
   it; 100 rows and 20 columns at most are drawn, with a line under the table for each saying how many more there are.
   A thread's finished reply with text also has Remember this (not in rooms, and not on a reply that is live, cut short,
@@ -42,8 +43,9 @@ contract this app is built against. The design the app follows is the Claude Des
   while the computer is asked and takes no second press; then "Remembered", for good, with the toast "Remembered. It
   shows in Knowledge." A failure says why under the reply and can be pressed again: "Not remembered: it looks like it
   holds a secret.", any other refusal in the computer's own sentence, "Your computer did not answer. Check Knowledge
-  before trying again.", or, when there is no sentence, "That did not work. Check Knowledge before trying again."
-  Nothing of this is kept once the thread closes.
+  before trying again.", or, when there is no sentence, "That did not work. Check Knowledge before trying again." A
+  computer error (5xx) always says to check Knowledge, whatever sentence it has. A failure that arrives after the thread
+  was left shows as a toast. Nothing of this is kept once the thread closes.
   While anything runs, a strip over the tabs says what (waiting on your approval, paused,
   "<bot> is replying" or how many bots are working) and opens that chat at that conversation. A running session on
   Home does the same, except that a room's opens the room, and one with no known conversation, or of a bot the phone offers no
@@ -110,13 +112,13 @@ contract this app is built against. The design the app follows is the Claude Des
   until the reader scrolls up, and a row above the Post box says who is working, with a Stop button. A stop says
   "Stopping <bot>…" until the turn's session has gone, then "You stopped <bot>.", or nothing when the bot's reply
   arrived anyway. Each bot post has Reply, which puts a bar over the Post box and sends the post as a reply to it, and a
-  reply says above it what it answers; one with words has Copy reply beside Reply. A question form in a bot's post is filled in and sent as a reply to that post. When
-  nobody would answer the draft, a line says "No bot will answer this. Mention one with @." The Post box has a chip per
-  member that adds `@<bot id>`. The room is read every 2 s while a bot works, every 10 s otherwise, and at once when a
-  turn's stream ends. The menu switches or starts a conversation, edits the members (2 to 6 bots), archives or
-  unarchives, and deletes after a confirmation (not while a bot works). New room takes a name and bots and opens the
-  room. A message to ZenBot that it hands to a room opens that room, and a running session on Home that belongs to a room
-  opens the room.
+  reply says above it what it answers; one with words has Copy reply beside Reply. A question form in a bot's post is
+  filled in and sent as a reply to that post. When nobody would answer the draft, a line says "No bot will answer this.
+  Mention one with @." The Post box has a chip per member that adds `@<bot id>`. The room is read every 2 s while a bot
+  works, every 10 s otherwise, and at once when a turn's stream ends. The menu switches or starts a conversation, edits
+  the members (2 to 6 bots), archives or unarchives, and deletes after a confirmation (not while a bot works). New room
+  takes a name and bots and opens the room. A message to ZenBot that it hands to a room opens that room, and a running
+  session on Home that belongs to a room opens the room.
 - **Music.** Two tabs. This week: the music librarian's newest weekly digest, a card per album with its cover, the
   librarian's reason, two tracks to start with and what it is like on your shelf; Listen (YouTube Music), Want it (the
   Discogs wantlist, through the computer), Pass and I own this, and Undo. Opening it marks the digest read. Sonos: pick a
@@ -449,11 +451,13 @@ emulator, or against a real harness. Still to be seen: a real Remember this, the
 "Remembered", and a secret refused.
 
 Copy (2026-12-26): the rules in `src/lib` have run in unit tests; none of it has been seen on a phone or an emulator.
-Still to be seen: Copy on a code block and Copy reply on a real phone, and a long code line scrolled sideways inside the
-thread.
+Still to be seen: Copy on a code block and Copy reply on a real phone, a long code line scrolled sideways inside the
+thread, selecting text by long press inside a sideways-scrolling code block, and dragging sideways on one without the
+thread scrolling.
 
 Tables (2026-12-26): the rules in `src/lib` have run in unit tests; none of it has been seen on a phone or an emulator.
-Still to be seen: a narrow table filling the message, a wide one scrolling sideways, and one inside a streaming reply.
+Still to be seen: a narrow table filling the message, a wide one scrolling sideways, one inside a streaming reply,
+selecting text by long press inside a table cell, and dragging sideways on a table without the thread scrolling.
 
 Live chat (2026-12-25): live replies, following several tasks and tasks started on the computer, the paused card and
 the outcome notes have run only in unit tests (the pure modules in `src/lib`); they have not been seen on a phone or

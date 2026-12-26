@@ -24,7 +24,7 @@ export function CopyButton({ text, label, compact }: { text: string; label: stri
     <Pressable accessibilityRole="button" accessibilityLabel={word} onPress={() => void press()} hitSlop={4}
       style={({ pressed }) => [
         { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 36, opacity: pressed ? 0.6 : 1 },
-        compact ? { minWidth: 36, borderRadius: 18 } : { paddingHorizontal: 12 },
+        compact ? { minWidth: 36, borderRadius: 18, paddingHorizontal: 8 } : { paddingHorizontal: 12 },
       ]}>
       <Icon name={state === 'copied' ? 'checkmark' : 'copy'} size={compact ? 20 : 16} color={t.muted} />
       {(!compact || state !== 'idle') && <Text style={{ fontSize: 13, color: t.muted }}>{word}</Text>}
