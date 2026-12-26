@@ -164,14 +164,20 @@ export function answerers(room: Room, bots: BotLike[], text: string, replyTo: st
   return chosen.filter(id => member(id) && bots.some(b => b.id === id && !b.closed));
 }
 
-export const replyBar = (bots: BotLike[], post: RoomPost): string => `Replying to ${nameOf(bots, post.author)}: ${firstLine(post.text)}`;
+/** "Replying to <who>: <first line>", without the colon for a post that has no text (files only). */
+function replyingTo(who: string, text: string): string {
+  const line = firstLine(text);
+  return line ? `Replying to ${who}: ${line}` : `Replying to ${who}`;
+}
+
+export const replyBar = (bots: BotLike[], post: RoomPost): string => replyingTo(nameOf(bots, post.author), post.text);
 
 /** What a post answers, or '' when it is not a reply. */
 export function replyLine(room: Room, bots: BotLike[], post: RoomPost): string {
   if (!post.reply_to) return '';
   const target = room.posts.find(p => p.id === post.reply_to);
   if (!target) return 'Replying to an earlier post';
-  return target.author === 'user' ? `Replying to you: ${firstLine(target.text)}` : replyBar(bots, target);
+  return target.author === 'user' ? replyingTo('you', target.text) : replyBar(bots, target);
 }
 
 /** The `<name>` of an `Attached: <name> (<path>)` line, read as the computer reads it; null when it is not one. */

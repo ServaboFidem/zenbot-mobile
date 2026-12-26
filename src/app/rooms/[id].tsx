@@ -1,7 +1,7 @@
 // A room: the current conversation's posts (yours on the right, each bot's reply as a chat reply with what it
 // attached), the working bot's turn live (its steps, text, pause and approval) with a Stop button, and a Post box with
-// the members as @ chips. The room is read every 2 s while a bot works and every 10 s otherwise; the turn comes from
-// its session's stream. The menu switches or starts a conversation, edits the members, archives and deletes.
+// the members as @ chips. A bot's post can be replied to and its question form answered.
+// The room is read every 2 s while a bot works and every 10 s otherwise; the turn comes from its session's stream. The menu switches or starts a conversation, edits the members, archives and deletes.
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
@@ -12,6 +12,7 @@ import { Icon } from '@/components/Icon';
 import { LiveView, type Acted } from '@/components/LiveView';
 import { Markdown } from '@/components/Markdown';
 import { MainScreen, SpinnerRing } from '@/components/overlays';
+import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
 import { ChoiceSheet, ConfirmSheet } from '@/components/Sheet';
 import { OFFLINE } from '@/components/settings';
 import { BotTile, IconButton, T } from '@/components/ui';
@@ -19,8 +20,9 @@ import { pendingOf } from '@/lib/approvals';
 import { emptyLive } from '@/lib/chat';
 import { HttpError, SignedOut, Unreachable } from '@/lib/http';
 import {
-  POLL_BUSY_MS, POLL_IDLE_MS, conversationLabel, fallbackApproval, floorLine, keptStop, membersLine, nameOf, postTime, readRoom, refusalText,
-  stopMark, stoppedLine, withMention, type Room, type RoomPost, type StopMark,
+  NOBODY_ANSWERS, POLL_BUSY_MS, POLL_IDLE_MS, answerers, conversationLabel, fallbackApproval, floorLine, formAnswer, keptStop, membersLine,
+  nameOf, postText, postTime, readRoom, refusalText, replyBar, replyLine, stopMark, stoppedLine, withMention,
+  type BotLike, type Room, type RoomPost, type StopMark,
 } from '@/lib/rooms';
 import { pauseActions, type PauseAction } from '@/lib/sessions';
 import { useTheme } from '@/lib/theme';
@@ -44,6 +46,7 @@ export default function RoomScreen() {
   const [problem, setProblem] = useState('');
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
+  const [replyId, setReplyId] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -110,26 +113,44 @@ export default function RoomScreen() {
     return ok;
   };
 
-  const post = async () => {
-    const text = draft.trim();
-    if (!text || posting || !online) return;
+  // Throws when the post did not go, so that a form's card can be sent again; the error line says why.
+  const post = async (text: string, replyTo: string | null) => {
     setPosting(true);
     setError('');
     try {
-      await load(c => c.request('POST', `${path}/posts`, { text, reply_to: null, author: 'user' }));
-      setDraft('');
+      await load(c => c.request('POST', `${path}/posts`, { text, reply_to: replyTo, author: 'user' }));
     } catch (e) {
       if (!(e instanceof SignedOut)) setError(sentenceOf(e, 'That was not posted. Try again.'));
+      setPosting(false);
+      void refresh();
+      throw e;
     }
     setPosting(false);
     void refresh();
+  };
+
+  // The post being replied to, while it is one of the conversation's: another conversation's posts never match.
+  const replyTo = room?.posts.find(p => p.id === replyId) ?? null;
+  const nobody = !!room && !posting && !!draft.trim() && bots.length > 0 && !answerers(room, bots, draft, replyTo?.id ?? null).length;
+
+  const submit = async () => {
+    const text = draft.trim();
+    if (!text || posting || !online) return;
+    try {
+      await post(text, replyTo?.id ?? null);
+    } catch {
+      return; // the draft and the reply stay
+    }
+    setDraft('');
+    setReplyId(null);
   };
 
   const switchTo = (convId: string | null) => {
     setSheet(null);
     void act(() => load(c => (convId
       ? c.request('POST', `${path}/conversations/${encodeURIComponent(convId)}/current`, {})
-      : c.request('POST', `${path}/conversations`, {}))), 'That conversation could not be opened.', convId ? undefined : 'A new conversation started.');
+      : c.request('POST', `${path}/conversations`, {}))), 'That conversation could not be opened.', convId ? undefined : 'A new conversation started.')
+      .then(ok => { if (ok) setReplyId(null); }); // a reply does not wait for the conversation to come back
   };
 
   const archive = () => {
@@ -214,7 +235,8 @@ export default function RoomScreen() {
                 </View>
               )}
               {room.posts.map(p => (
-                <PostView key={p.id} p={p} roomId={room.id} name={nameOf(bots, p.author)} headers={headers} url={url} />
+                <PostView key={p.id} p={p} room={room} bots={bots} headers={headers} url={url} live={!working && online}
+                  onReply={() => setReplyId(p.id)} onAnswer={text => post(text, p.id).then(refresh)} />
               ))}
               {!!stopped && !!keptStop(stopped, room) && <T muted style={{ fontSize: 14 }}>{stoppedLine(stopped.name)}</T>}
               {!!room.session && (
@@ -255,12 +277,19 @@ export default function RoomScreen() {
                 </Pressable>
               ))}
             </ScrollView>
+            {!!replyTo && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <T muted style={{ flex: 1, fontSize: 13 }} numberOfLines={1}>{replyBar(bots, replyTo)}</T>
+                <IconButton name="dismiss" label="Cancel reply" size={36} color={t.muted} onPress={() => setReplyId(null)} />
+              </View>
+            )}
+            {nobody && <Text accessibilityLiveRegion="polite" style={{ color: t.muted, fontSize: 13 }}>{NOBODY_ANSWERS}</Text>}
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
               <TextInput value={draft} onChangeText={setDraft} multiline placeholder={`Post to ${room.name}`} placeholderTextColor={t.muted}
                 accessibilityLabel={`Post to ${room.name}`}
                 style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }} />
               <IconButton name="send_filled" label="Post" color={draft.trim() && online ? t.onFill : t.muted}
-                onPress={() => void post()} style={{ backgroundColor: draft.trim() && online ? t.brandFill : t.surfaceSubtle }} />
+                onPress={() => void submit()} style={{ backgroundColor: draft.trim() && online ? t.brandFill : t.surfaceSubtle }} />
             </View>
           </View>
         )}
@@ -290,29 +319,48 @@ export default function RoomScreen() {
   );
 }
 
-function PostView({ p, roomId, name, headers, url }: {
-  p: RoomPost; roomId: string; name: string; headers: Record<string, string>; url: (path: string) => string;
+function PostView({ p, room, bots, headers, url, live, onReply, onAnswer }: {
+  p: RoomPost; room: Room; bots: BotLike[]; headers: Record<string, string>; url: (path: string) => string;
+  live: boolean; onReply: () => void; onAnswer: (text: string) => Promise<void>;
 }) {
   const t = useTheme();
+  const name = nameOf(bots, p.author);
+  const answering = replyLine(room, bots, p);
+  const answeringLine = !!answering && <T muted style={{ fontSize: 13 }} numberOfLines={1}>{answering}</T>;
   if (p.author === 'user') {
     return (
-      <View style={{ alignSelf: 'flex-end', maxWidth: '82%', paddingVertical: 10, paddingHorizontal: 14, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomRightRadius: 4, borderBottomLeftRadius: 18, backgroundColor: t.brandFill }}>
-        <Text selectable style={{ color: t.onFill, fontSize: 15 }}>{p.text}</Text>
+      <View style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '82%', gap: 4 }}>
+        {answeringLine}
+        <View style={{ paddingVertical: 10, paddingHorizontal: 14, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomRightRadius: 4, borderBottomLeftRadius: 18, backgroundColor: t.brandFill }}>
+          <Text selectable style={{ color: t.onFill, fontSize: 15 }}>{p.text}</Text>
+        </View>
       </View>
     );
   }
+  const text = postText(p, room.lead);
   return (
     <View style={{ gap: 8, maxWidth: '94%' }}>
+      {answeringLine}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <BotTile name={name} size={24} />
         <T style={{ fontWeight: '600', fontSize: 14 }}>{name}</T>
         <T muted style={{ fontSize: 12 }}>{postTime(p.at)}</T>
       </View>
-      {!!p.text && <Markdown text={p.text} />}
+      {!!text && (
+        <Markdown text={text} renderForm={form => {
+          const answer = formAnswer(room, p.id, form.id);
+          const answered = answer === null ? null : answeredLine(answer);
+          return <QuestionFormCard form={form} live={answered === null && live} answered={answered} onSend={onAnswer} />;
+        }} />
+      )}
       {p.attachments.map(a => (
         <AttachmentView key={a.id} a={a} who={name} headers={headers} url={url}
-          src={`/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(a.id)}`} />
+          src={`/rooms/${encodeURIComponent(room.id)}/attachments/${encodeURIComponent(a.id)}`} />
       ))}
+      <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${name}`} onPress={onReply}
+        style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }}>
+        <T muted style={{ fontSize: 13, fontWeight: '600' }}>Reply</T>
+      </Pressable>
     </View>
   );
 }

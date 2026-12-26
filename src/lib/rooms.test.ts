@@ -128,6 +128,13 @@ describe('room rules', () => {
     expect(replyLine(room, bots, post({ reply_to: 'p-writer' }))).toBe('Replying to Writer: Draft ready');
   });
 
+  test('replying to a post with no text ends at the name', () => {
+    const files = { ...room, posts: room.posts.map(p => ({ ...p, text: '' })) };
+    expect(replyBar(bots, files.posts[0])).toBe('Replying to Writer');
+    expect(replyLine(files, bots, post({ reply_to: 'p-writer' }))).toBe('Replying to Writer');
+    expect(replyLine(files, bots, post({ reply_to: 'p-user' }))).toBe('Replying to you');
+  });
+
   test('home rows', () => {
     const idle = { ...room, session: '', speaking: '', active_speaker: 'writer' };
     const rooms = [
