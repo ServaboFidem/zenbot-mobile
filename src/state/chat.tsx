@@ -13,7 +13,7 @@ import { COULD_NOT_OPEN, keepsRead, mustMakeCurrent, RECENT_LIMIT, type BotConve
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
 import {
-  afterRead, apply, begin, finish, fromSession, isOver, oneAtATime, ownerOf, settle, started, streamEnd, toFollow, waitsAnew,
+  afterRead, apply, begin, finish, fromSession, hasSettled, isOver, oneAtATime, ownerOf, settle, started, streamEnd, toFollow, waitsAnew,
   type RunMap, type Running, type SessionBrief,
 } from '@/lib/sessions';
 import { followSession, type LedgerEvent } from '@/lib/sse';
@@ -419,10 +419,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       for (const s of found) follow(fromSession(s, Date.now()));
       // their messages are not in the conversations read before, which may not even be the current ones any more
       for (const botId of new Set(found.map(ownerOf))) open(botId).catch(() => {});
-      // One that finished while out of touch is not followed again, so its reply is read here. The line stays until that
-      // read lands; after a failed one, the next list tries again.
+      // One that finished while out of touch is not followed again, so its reply is read here. The line stays until a
+      // read has the reply; after one that failed or came before the reply was saved, the next list tries again.
       for (const [botId, sessionId] of lost) {
-        if (isOver(list, sessionId)) readShown(botId).then(() => clearLost(botId, sessionId), () => {});
+        if (!isOver(list, sessionId)) continue;
+        readShown(botId).then(record => { if (hasSettled(record, sessionId)) clearLost(botId, sessionId); }, () => {});
       }
       return list;
     } catch {

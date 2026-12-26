@@ -1,7 +1,7 @@
-import { emptyLive } from './chat';
+import { emptyLive, type Exchange } from './chat';
 import { HttpError, Unreachable } from './http';
 import {
-  actionFailure, afterRead, apply, begin, conversationStatus, elsewhere, finish, fromSession, isOver, NOT_PAUSED, oneAtATime, ownerOf, pauseActions, refusalFor,
+  actionFailure, afterRead, apply, begin, conversationStatus, elsewhere, finish, fromSession, hasSettled, isOver, NOT_PAUSED, oneAtATime, ownerOf, pauseActions, refusalFor,
   runningIn, sessionsIn, settle, started, statusOf, streamEnd, strip, toFollow, waitsAnew, type PauseAction, type SessionBrief,
 } from './sessions';
 
@@ -168,6 +168,17 @@ describe('a session the phone lost touch with', () => {
   });
   it('is not over while it runs, waits on an approval or is paused', () => {
     for (const state of ['running', 'waiting_approval', 'paused']) expect(isOver([s({ id: 's2', state: 'done' }), s({ state })], 's1')).toBe(false);
+  });
+  it('has settled once its exchange has ended, or when the conversation does not hold it', () => {
+    const x = (session_id: string, outcome: string) => ({ session_id, outcome, user: 'x', reply: '' }) as Exchange;
+    expect(hasSettled({ exchanges: [x('s1', 'done'), x('s2', 'pending')] }, 's1')).toBe(true);
+    expect(hasSettled({ exchanges: [x('s2', 'pending')] }, 's1')).toBe(true);
+    expect(hasSettled({ exchanges: [] }, 's1')).toBe(true);
+  });
+  it('has not settled while its exchange is pending, or when the conversation could not be read', () => {
+    const pending = { session_id: 's1', outcome: 'pending', user: 'x', reply: '' } as Exchange;
+    expect(hasSettled({ exchanges: [pending] }, 's1')).toBe(false);
+    expect(hasSettled(null, 's1')).toBe(false);
   });
 });
 

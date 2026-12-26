@@ -1,7 +1,7 @@
 // The sessions the phone follows: the ones it started, and the ones found running on the computer (GET /sessions).
 // Pure, so it tests without a phone. A function that changes nothing returns the map it was given.
 
-import { emptyLive, fold, type Live } from './chat';
+import { emptyLive, fold, type Conversation, type Live } from './chat';
 import { HttpError } from './http';
 import type { LedgerEvent } from './sse';
 
@@ -150,6 +150,11 @@ export function afterRead(end: StreamEnd, now: { following: boolean; ended: bool
  *  forgotten one that is over, so one the list does not name is over too. */
 export const isOver = (sessions: SessionBrief[], sessionId: string) =>
   !sessions.some(s => s.id === sessionId && ACTIVE.has(s.state));
+
+/** Whether the conversation, read after `isOver`, needs no other read for that session. The computer lists a session as
+ *  done some seconds before it saves the reply, and its exchange is pending until then. */
+export const hasSettled = (record: Pick<Conversation, 'exchanges'> | null, sessionId: string) =>
+  !!record && !record.exchanges.some(x => x.session_id === sessionId && x.outcome === 'pending');
 
 const newestFirst = (map: RunMap) => Object.values(map).sort((a, b) => b.startedAt - a.startedAt);
 
