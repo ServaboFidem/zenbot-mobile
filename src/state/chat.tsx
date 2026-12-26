@@ -203,14 +203,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const id = shownId.current[botId];
     if (!id) return conversationsNow.current[botId] ?? null; // nothing shown yet, and a switch is on its way
     const before = landed();
+    const onScreen = () => conversationsNow.current[botId]?.id ?? null;
     try {
       const record = await load(c => c.request<Conversation>('GET', `/conversations/${encodeURIComponent(id)}`));
       // Dropped when the owner has switched away since: it would put the old conversation back on screen. The count also
       // drops it after a switch away and back, whose answer is newer. The caller still gets what was read.
-      if (keepsRead(record.id, shownId.current[botId]) && landed() === before) show(botId, record);
+      if (keepsRead(record.id, shownId.current[botId]) && landed() === before) {
+        // While a switch is on its way only the conversation on screen may be read anew: if the switch fails, that is the
+        // one to keep.
+        if (switches.current.has(botId) && record.id !== onScreen()) shownId.current[botId] = onScreen();
+        else show(botId, record);
+      }
       return record;
     } catch (e) {
-      shownId.current[botId] = conversationsNow.current[botId]?.id ?? null; // the screen did not move, so neither does this
+      shownId.current[botId] = onScreen(); // the screen did not move, so neither does this
       throw e;
     }
   }, [load, readList, show]);
@@ -226,6 +232,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (cached && !(botId in conversationsNow.current)) {
       conversationsNow.current = { ...conversationsNow.current, [botId]: cached.value };
       setConversations(conversationsNow.current);
+      // it is on screen even if the read below fails; an id already set is a newer read's
+      if (shownId.current[botId] === undefined) shownId.current[botId] = cached.value?.id ?? null;
     }
     // the computer's current one is about to be the one the owner picked: reading it now could show the one before
     if (switches.current.has(botId)) return conversationsNow.current[botId] ?? null;
@@ -233,7 +241,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return queued(botId);
   }, [queued]);
 
-  /** Reads the shown conversation again by its id, whatever the computer's current one is by now. */
+  /** Reads the shown conversation again by its id. When it shares a queued read with an `open`, the answer is the
+   *  computer's current conversation, which may be another: the caller must check the answered record's id. */
   const readShown = useCallback((botId: string) => (shownId.current[botId] ? queued(botId) : open(botId)), [queued, open]);
 
   const makeCurrent = useCallback(async (botId: string, conversationId: string | null): Promise<boolean> => {
@@ -264,9 +273,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (switches.current.get(botId) === mine) {
       switches.current.delete(botId);
       setSwitching([...switches.current.keys()].at(-1) ?? null); // another bot's may still be on its way
+      if (!did) open(botId).catch(() => {}); // makes up for an `open` that was skipped or dropped for this switch
     }
     return did;
-  }, [makeCurrent]);
+  }, [makeCurrent, open]);
 
   const loadRecent = useCallback(() => oneRecentRead(async () => {
     try {
