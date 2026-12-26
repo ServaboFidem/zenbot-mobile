@@ -145,10 +145,38 @@ export function withMention(draft: string, id: string): string {
   return /\s$/.test(draft) ? draft + tag : `${draft} ${tag}`;
 }
 
-/** A post's first line without its Markdown marks, for a one-line preview. */
+/** The post's lines without code-fence lines and without any question form. */
+function proseLines(text: string): string[] {
+  const out: string[] = [];
+  let form = ''; // the fence that opened the form being skipped
+  for (const line of text.split('\n')) {
+    const [, fence = '', lang = ''] = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line) ?? [];
+    if (form) {
+      if (fence.startsWith(form) && !lang) form = '';
+    } else if (lang === 'question-form') form = fence;
+    else if (!fence) out.push(line);
+  }
+  return out;
+}
+
+/** One line without the marks that open it and the paired emphasis around its words. */
+function unmarked(line: string): string {
+  const code: string[] = []; // code spans are set aside: what is in them is not emphasis
+  return line.trim()
+    .replace(/^(?:(?:#{1,6}|[-*])(?:\s+|$)|>\s*)+/, '')
+    .replace(/`([^`]+)`/g, (_, inner: string) => `\u0000${code.push(inner) - 1}\u0000`)
+    .replace(/\*\*(?!\s)(.*?[^\s])\*\*/g, '$1')
+    .replace(/(^|[^\w*])\*(?![\s*])([^*]*?[^\s*])\*(?![\w*])/g, '$1$2')
+    .replace(/(^|[^\w])_(?![\s_])([^_]*?[^\s_])_(?!\w)/g, '$1$2')
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)])
+    .trim();
+}
+
+/** A post's first line without its Markdown marks, for a one-line preview; '' for a post that is only a form. */
 export function firstLine(text: string, max = 80): string {
-  const line = text.split('\n').map(l => l.replace(/[#*_`>]/g, '').trim()).find(Boolean) ?? '';
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+  const line = proseLines(text).map(unmarked).find(Boolean) ?? '';
+  // a cut inside a surrogate pair would leave half a character
+  return line.length > max ? `${line.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : line;
 }
 
 /** The bots that will answer a post: those it mentions, else the one it replies to, else (not a reply) the lead. */
@@ -212,17 +240,45 @@ export function formAnswer(room: Room, postId: string, formId: string): string |
 
 export const stoppedLine = (name: string): string => `You stopped ${name}.`;
 
-/** What the room was like when the owner stopped a turn. */
-export interface StopMark { session: string; name: string; conversation: string; posts: number }
+/** What the room was like when the owner stopped a turn; `ended` is its post count once that turn had gone. */
+export interface StopMark { session: string; speaker: string; name: string; conversation: string; posts: number; ended?: number }
 
 export const stopMark = (room: Room, name: string): StopMark =>
-  ({ session: room.session, name, conversation: room.conversation_id, posts: room.posts.length });
+  ({ session: room.session, speaker: room.speaking, name, conversation: room.conversation_id, posts: room.posts.length });
 
-/** The mark while its line still shows: the same conversation, no post added or gone, and no new session. Else null. */
+/** The mark while it still says something, else null. While the stopped session is the room's, it stays. After that it
+ *  stays until a post or a new session, and not at all when the stopped bot's reply arrived anyway. */
 export function keptStop(mark: StopMark | null, room: Room): StopMark | null {
-  if (!mark || room.conversation_id !== mark.conversation || room.posts.length !== mark.posts) return null;
-  return !room.session || room.session === mark.session ? mark : null;
+  if (!mark || room.conversation_id !== mark.conversation) return null;
+  if (room.session) return room.session === mark.session ? mark : null;
+  if (mark.ended !== undefined) return room.posts.length === mark.ended ? mark : null;
+  return room.posts.slice(mark.posts).some(p => p.author === mark.speaker) ? null : { ...mark, ended: room.posts.length };
 }
+
+export type StopPhase = 'stopping' | 'stopped' | null;
+
+/** What the screen says of a stop: `/stop` only asks, so the bot is stopping until its session has gone. */
+export function stopPhase(mark: StopMark | null, room: Room): StopPhase {
+  const kept = keptStop(mark, room);
+  if (!kept) return null;
+  return room.session === kept.session ? 'stopping' : 'stopped';
+}
+
+/** The line beside the Stop button while a turn is open. */
+export const turnLine = (room: Room, bots: BotLike[], phase: StopPhase): string =>
+  phase === 'stopping' ? `Stopping ${nameOf(bots, room.speaking)}…` : floorLine(room, bots);
+
+/** Why an open question form cannot be answered now; undefined leaves the card's own sentence. */
+export function closedNote(working: boolean, online: boolean, offline: string): string | undefined {
+  if (!online) return offline;
+  return working ? 'You can answer when the bot has finished.' : undefined;
+}
+
+/** The Chat tab's last row under Rooms. `null` is not read yet: New room shows only once a read found none. */
+export const roomsLink = (rooms: Room[] | null) =>
+  rooms && !rooms.length
+    ? ({ label: 'New room', path: '/rooms/edit' } as const)
+    : ({ label: 'All rooms', path: '/rooms' } as const);
 
 /** The request the approvals list knows of for a turn whose live view has shown nothing of its own yet. The list may
  *  still say pending of one the view has already seen decided. */

@@ -8,7 +8,7 @@ import { Icon } from '@/components/Icon';
 import { MainScreen } from '@/components/overlays';
 import { BotTile, Card, Enso, IconButton, SectionLabel, T } from '@/components/ui';
 import { recentRows } from '@/lib/conversations';
-import { readRooms, roomRows, type Room } from '@/lib/rooms';
+import { readRooms, roomRows, roomsLink, type Room } from '@/lib/rooms';
 import { useTheme } from '@/lib/theme';
 import { useApp, usePending } from '@/state/app';
 import { ASSISTANT_ID, chattable, useChat } from '@/state/chat';
@@ -19,7 +19,7 @@ export default function ChatList() {
   const { connection, load } = useApp();
   const pending = usePending();
   const [refreshing, setRefreshing] = useState(false);
-  const [rooms, setRooms] = useState<Room[]>([]);
+  const [rooms, setRooms] = useState<Room[] | null>(null); // null: not read yet
 
   const refresh = useCallback(async () => {
     // a failed read of the rooms leaves the last list
@@ -35,7 +35,8 @@ export default function ChatList() {
     const b = bots.find(x => x.id === id);
     return b && chattable(b) ? (id === ASSISTANT_ID ? 'ZenBot' : b.name) : null;
   });
-  const roomList = roomRows(rooms, bots, s => pending.some(a => a.session_id === s));
+  const roomList = roomRows(rooms ?? [], bots, s => pending.some(a => a.session_id === s));
+  const moreRooms = roomsLink(rooms);
   const offline = connection === 'unreachable';
   const go = (bot: string) => router.push({ pathname: '/thread', params: { bot } });
 
@@ -102,9 +103,9 @@ export default function ChatList() {
                 <Icon name="chevron_right" size={16} color={t.ink} />
               </Pressable>
             ))}
-            <Pressable accessibilityRole="button" disabled={offline} onPress={() => router.push(rooms.length ? '/rooms' : '/rooms/edit')}
+            <Pressable accessibilityRole="button" disabled={offline} onPress={() => router.push(moreRooms.path)}
               style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48, paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: roomList.length ? 1 : 0, borderTopColor: t.line, opacity: offline ? 0.45 : 1 }}>
-              <T style={{ fontWeight: '600' }}>{rooms.length ? 'All rooms' : 'New room'}</T>
+              <T style={{ fontWeight: '600' }}>{moreRooms.label}</T>
               <Icon name="chevron_right" size={16} color={t.ink} />
             </Pressable>
           </Card>

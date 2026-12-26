@@ -1,7 +1,7 @@
 // The live view of one turn in a room: its session's events, folded as a chat reply's are. Pure, so it tests without a
 // phone. A function that changes nothing returns the state it was given.
 
-import { emptyLive, fold, type Live } from './chat';
+import { emptyLive, fold, shownText, type Live } from './chat';
 import { streamEnd } from './sessions';
 import type { LedgerEvent } from './sse';
 
@@ -28,4 +28,10 @@ export function streamState(e: LedgerEvent): 'over' | 'lost' | null {
   if (e.kind === 'end') return 'over';
   if (e.kind !== 'error' || !e.data?.reason) return null;
   return streamEnd(e.data.reason).lost ? 'lost' : 'over';
+}
+
+/** A lead's review turn with nothing to add says exactly PASS, which the computer drops: it is not shown. */
+export function quietPass(live: Live, speaker: string, lead: string): Live {
+  if (!lead || speaker !== lead || !/^pass[\s.!,;:]*$/i.test(shownText(live))) return live;
+  return { ...live, stream: '', text: '' };
 }

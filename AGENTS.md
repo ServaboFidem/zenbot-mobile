@@ -94,9 +94,11 @@ contract this app is built against. The design the app follows is the Claude Des
   every room with its members, topic, "Led by ZenBot" and who is working, archived rooms below behind Show. A room shows
   its current conversation's posts (the user's as bubbles, a bot's as a chat reply with its attachments, which open as in
   a thread). While a turn runs, the screen follows its session and shows the chat's live view under the posts (steps,
-  words as they are written, the approval card, the paused card) with a Stop button; a stopped turn shows "You stopped
-  <bot>.". Each bot post has Reply, which puts a bar over the Post box and sends the post as a reply to it, and a reply
-  says above it what it answers. A question form in a bot's post is filled in and sent as a reply to that post. When
+  words as they are written, the approval card, the paused card; a lead's bare `PASS` is not shown), keeping to the end
+  until the reader scrolls up, and a row above the Post box says who is working, with a Stop button. A stop says
+  "Stopping <bot>…" until the turn's session has gone, then "You stopped <bot>.", or nothing when the bot's reply
+  arrived anyway. Each bot post has Reply, which puts a bar over the Post box and sends the post as a reply to it, and a
+  reply says above it what it answers. A question form in a bot's post is filled in and sent as a reply to that post. When
   nobody would answer the draft, a line says "No bot will answer this. Mention one with @." The Post box has a chip per
   member that adds `@<bot id>`. The room is read every 2 s while a bot works, every 10 s otherwise, and at once when a
   turn's stream ends. The menu switches or starts a conversation, edits the members (2 to 6 bots), archives or

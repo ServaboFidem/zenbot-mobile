@@ -90,9 +90,10 @@ function PausedCard({ live, reason, onAction }: { live: Live; reason: string; on
 }
 
 /** One session's: mount it with a `key` for each, since the paused card holds that session's last answer. */
-export function LiveView({ live, botName, onAction, what }: {
+export function LiveView({ live, botName, onAction, what, stopping }: {
   live: Live; botName: string; what: (id: string) => string;
   onAction: (key: PauseAction) => Promise<Acted>;
+  stopping?: boolean; // a stop was asked for: no spinner and no paused card
 }) {
   const t = useTheme();
   const text = shownText(live);
@@ -112,7 +113,7 @@ export function LiveView({ live, botName, onAction, what }: {
           {!live.paused && <View style={{ width: 8, height: 16, marginTop: 4, backgroundColor: t.brandText, borderRadius: 1 }} />}
         </View>
       )}
-      {live.paused ? (
+      {stopping ? null : live.paused ? (
         <PausedCard live={live} reason={live.paused.reason} onAction={onAction} />
       ) : !text && !live.approvalId ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

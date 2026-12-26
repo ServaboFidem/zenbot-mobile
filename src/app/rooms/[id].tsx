@@ -1,7 +1,9 @@
 // A room: the current conversation's posts (yours on the right, each bot's reply as a chat reply with what it
-// attached), the working bot's turn live (its steps, text, pause and approval) with a Stop button, and a Post box with
-// the members as @ chips. A bot's post can be replied to and its question form answered.
-// The room is read every 2 s while a bot works and every 10 s otherwise; the turn comes from its session's stream. The menu switches or starts a conversation, edits the members, archives and deletes.
+// attached), the working bot's turn live (its steps, text, pause and approval), a row with its Stop button above the
+// Post box, and the members as @ chips. A bot's post can be replied to and its question form answered. The view keeps
+// to the end of a live turn until the owner scrolls up.
+// The room is read every 2 s while a bot works and every 10 s otherwise; the turn comes from its session's stream. The
+// menu switches or starts a conversation, edits the members, archives and deletes.
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
@@ -16,14 +18,16 @@ import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
 import { ChoiceSheet, ConfirmSheet } from '@/components/Sheet';
 import { OFFLINE } from '@/components/settings';
 import { BotTile, IconButton, T } from '@/components/ui';
-import { pendingOf } from '@/lib/approvals';
-import { emptyLive } from '@/lib/chat';
+import { describe, pendingOf } from '@/lib/approvals';
+import { emptyLive, followsEnd, shownText } from '@/lib/chat';
 import { HttpError, SignedOut, Unreachable } from '@/lib/http';
 import {
-  NOBODY_ANSWERS, POLL_BUSY_MS, POLL_IDLE_MS, answerers, conversationLabel, fallbackApproval, floorLine, formAnswer, keptStop, membersLine,
-  nameOf, postText, postTime, readRoom, refusalText, replyBar, replyLine, stopMark, stoppedLine, withMention,
+  NOBODY_ANSWERS, POLL_BUSY_MS, POLL_IDLE_MS, answerers, closedNote, conversationLabel, fallbackApproval, floorLine, formAnswer,
+  keptStop, membersLine, nameOf, postText, postTime, readRoom, refusalText, replyBar, replyLine, stopMark, stopPhase, stoppedLine,
+  turnLine, withMention,
   type BotLike, type Room, type RoomPost, type StopMark,
 } from '@/lib/rooms';
+import { quietPass } from '@/lib/roomTurn';
 import { pauseActions, type PauseAction } from '@/lib/sessions';
 import { useTheme } from '@/lib/theme';
 import { useApp } from '@/state/app';
@@ -55,6 +59,7 @@ export default function RoomScreen() {
   const [stopping, setStopping] = useState(false);
   const seq = useRef(0);
   const scroll = useRef<ScrollViewInstance>(null);
+  const end = useRef({ follow: true, y: 0 }); // whether new text scrolls the room, and where it was scrolled to last
   const online = connection === 'online';
   const path = `/rooms/${encodeURIComponent(id)}`;
 
@@ -77,9 +82,10 @@ export default function RoomScreen() {
     setFocused(true);
     setError('');
     void refresh();
-    if (!bots.length) loadBots().catch(() => {});
+    // read each time: the line about who answers must not judge by an old list
+    loadBots().catch(() => {});
     return () => setFocused(false);
-  }, [refresh, bots.length, loadBots]));
+  }, [refresh, loadBots]));
 
   const working = !!room?.speaking;
   useEffect(() => {
@@ -87,9 +93,6 @@ export default function RoomScreen() {
     const timer = setInterval(() => { void refresh(); }, working ? POLL_BUSY_MS : POLL_IDLE_MS);
     return () => clearInterval(timer);
   }, [focused, gone, working, refresh]);
-
-  const count = room?.posts.length ?? 0;
-  useEffect(() => { setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50); }, [count, working]);
 
   // One change at a time; each answer is the room as it is now, and a read under way is dropped.
   const act = async (fn: () => Promise<unknown>, fallback: string, done?: string): Promise<boolean> => {
@@ -117,6 +120,7 @@ export default function RoomScreen() {
   const post = async (text: string, replyTo: string | null) => {
     setPosting(true);
     setError('');
+    end.current.follow = true; // the owner's own post is followed to the end
     try {
       await load(c => c.request('POST', `${path}/posts`, { text, reply_to: replyTo, author: 'user' }));
     } catch (e) {
@@ -180,11 +184,19 @@ export default function RoomScreen() {
   const speaker = room ? nameOf(bots, room.speaking) : '';
   // Until the turn's stream has shown anything, the approvals list may be the first to know of a request.
   const listed = fallbackApproval(pendingOf(approvals), room?.session ?? '', live);
-  const shown = listed ? { ...(live ?? emptyLive()), approvalId: listed.id } : live;
-  // a paused card with its own Stop leaves no need for the screen's
-  const cardStops = !!live && pauseActions(live).some(a => a.key === 'stop');
+  const merged = listed ? { ...(live ?? emptyLive()), approvalId: listed.id } : live;
+  const shown = merged && room ? quietPass(merged, room.speaking, room.lead) : merged;
+  const phase = room ? stopPhase(stopped, room) : null;
+  // a paused card with its own Stop leaves no need for the screen's; a stopping turn shows no card
+  const cardStops = phase !== 'stopping' && !!live && pauseActions(live).some(a => a.key === 'stop');
   // a turn already stopped stays on screen until its end is read: it is not stopped twice
-  const stopOff = stopping || !online || (!!room?.session && stopped?.session === room.session);
+  const stopOff = stopping || !online || phase === 'stopping';
+
+  const toEnd = () => setTimeout(() => { if (end.current.follow) scroll.current?.scrollToEnd({ animated: true }); }, 50);
+  const count = room?.posts.length ?? 0;
+  const textLength = shown ? shownText(shown).length : 0;
+  useEffect(() => { end.current.follow = true; }, [room?.conversation_id]);
+  useEffect(() => { toEnd(); }, [room?.conversation_id, count, working, textLength, shown?.steps.length, shown?.approvalId, shown?.paused, phase]);
 
   const onTurn = async (key: PauseAction): Promise<Acted> => {
     const mark = key === 'stop' && room ? stopMark(room, speaker) : null;
@@ -220,7 +232,10 @@ export default function RoomScreen() {
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView ref={scroll} contentContainerStyle={{ gap: 16, padding: 16 }} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroll} contentContainerStyle={{ gap: 16, padding: 16 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+          onScroll={({ nativeEvent: { contentOffset: { y }, layoutMeasurement, contentSize } }) => {
+            end.current = { follow: followsEnd(end.current.follow, end.current.y, { y, height: layoutMeasurement.height, content: contentSize.height }), y };
+          }}>
           {!!problem && <T muted>{problem}</T>}
           {!online && !!room && <T muted>{OFFLINE}</T>}
           {!room ? (!problem && <T muted>Loading…</T>) : (
@@ -236,30 +251,25 @@ export default function RoomScreen() {
               )}
               {room.posts.map(p => (
                 <PostView key={p.id} p={p} room={room} bots={bots} headers={headers} url={url} live={!working && online}
+                  closed={closedNote(working, online, OFFLINE)}
                   onReply={() => setReplyId(p.id)} onAnswer={text => post(text, p.id).then(refresh)} />
               ))}
-              {!!stopped && !!keptStop(stopped, room) && <T muted style={{ fontSize: 14 }}>{stoppedLine(stopped.name)}</T>}
+              {!!stopped && phase === 'stopped' && <T muted style={{ fontSize: 14 }}>{stoppedLine(stopped.name)}</T>}
               {!!room.session && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <BotTile name={speaker} size={24} />
                   <T style={{ fontWeight: '600', fontSize: 14 }}>{speaker}</T>
                 </View>
               )}
-              {working && !(room.session && shown) && (
+              {working && !room.session && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <SpinnerRing color={t.brandText} />
                   <T muted style={{ fontSize: 14 }}>{floorLine(room, bots)}</T>
                 </View>
               )}
               {!!room.session && !!shown && (
-                <LiveView key={room.session} live={shown} botName={speaker} onAction={onTurn} what={() => 'is waiting on your approval.'} />
-              )}
-              {!!room.session && !cardStops && (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${speaker}`} accessibilityState={{ disabled: stopOff }}
-                  disabled={stopOff} onPress={() => void stop()}
-                  style={{ height: 44, borderRadius: 6, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center', opacity: stopOff ? 0.5 : 1 }}>
-                  <Text style={{ fontSize: 15, fontWeight: '600', color: t.ink }}>Stop</Text>
-                </Pressable>
+                <LiveView key={room.session} live={shown} botName={speaker} onAction={onTurn} stopping={phase === 'stopping'}
+                  what={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }} />
               )}
             </>
           )}
@@ -268,6 +278,18 @@ export default function RoomScreen() {
 
         {!!room && !gone && (
           <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.canvas, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8) + 8, gap: 8 }}>
+            {!!room.session && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <T muted style={{ flex: 1, fontSize: 14 }} numberOfLines={1}>{turnLine(room, bots, phase)}</T>
+                {!cardStops && (
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${speaker}`} accessibilityState={{ disabled: stopOff }}
+                    disabled={stopOff} onPress={() => void stop()}
+                    style={{ height: 44, paddingHorizontal: 24, borderRadius: 6, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center', opacity: stopOff ? 0.5 : 1 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '600', color: t.ink }}>Stop</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
             {!working && <T muted style={{ fontSize: 12 }}>{floorLine(room, bots)}</T>}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
               {room.members.map(m => (
@@ -319,9 +341,9 @@ export default function RoomScreen() {
   );
 }
 
-function PostView({ p, room, bots, headers, url, live, onReply, onAnswer }: {
+function PostView({ p, room, bots, headers, url, live, closed, onReply, onAnswer }: {
   p: RoomPost; room: Room; bots: BotLike[]; headers: Record<string, string>; url: (path: string) => string;
-  live: boolean; onReply: () => void; onAnswer: (text: string) => Promise<void>;
+  live: boolean; closed?: string; onReply: () => void; onAnswer: (text: string) => Promise<void>;
 }) {
   const t = useTheme();
   const name = nameOf(bots, p.author);
@@ -350,15 +372,15 @@ function PostView({ p, room, bots, headers, url, live, onReply, onAnswer }: {
         <Markdown text={text} renderForm={form => {
           const answer = formAnswer(room, p.id, form.id);
           const answered = answer === null ? null : answeredLine(answer);
-          return <QuestionFormCard form={form} live={answered === null && live} answered={answered} onSend={onAnswer} />;
+          return <QuestionFormCard form={form} live={answered === null && live} answered={answered} onSend={onAnswer} closedNote={closed} />;
         }} />
       )}
       {p.attachments.map(a => (
         <AttachmentView key={a.id} a={a} who={name} headers={headers} url={url}
           src={`/rooms/${encodeURIComponent(room.id)}/attachments/${encodeURIComponent(a.id)}`} />
       ))}
-      <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${name}`} onPress={onReply}
-        style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Reply to ${name}`} onPress={onReply} hitSlop={8}
+        style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, marginLeft: -12 }}>
         <T muted style={{ fontSize: 13, fontWeight: '600' }}>Reply</T>
       </Pressable>
     </View>

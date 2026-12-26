@@ -13,8 +13,9 @@ function Ring({ on, square }: { on: boolean; square?: boolean }) {
   );
 }
 
-export function QuestionFormCard({ form, live, answered, onSend }: {
+export function QuestionFormCard({ form, live, answered, onSend, closedNote }: {
   form: QuestionForm; live: boolean; answered: string | null; onSend: (text: string) => Promise<void>;
+  closedNote?: string; // why an open form cannot be answered
 }) {
   const t = useTheme();
   const [values, setValues] = useState<Record<string, Value>>(() => initialValues(form));
@@ -74,7 +75,7 @@ export function QuestionFormCard({ form, live, answered, onSend }: {
                 try { await onSend(answersMessage(form, values)); } catch { /* the thread shows the error */ } finally { setBusy(false); }
               }} />
             ) : (
-              <Text style={{ fontSize: 13, color: t.muted }}>This question is no longer open.</Text>
+              <Text style={{ fontSize: 13, color: t.muted }}>{closedNote ?? 'This question is no longer open.'}</Text>
             )}
           </View>
         </>

@@ -1,6 +1,6 @@
 import {
   FILES_HEADER, NOBODY_ANSWERS, answerers, conversationLabel, firstLine, floorLine, formAnswer, groupRooms, membersLine, nameOf, postText,
-  readRoom, readRooms, refusalText, replyBar, replyLine, roomBots, roomProblem, roomRows, fallbackApproval, keptStop, stopMark, stoppedLine, toggleMember, withMention, type RoomPost,
+  readRoom, readRooms, refusalText, replyBar, replyLine, roomBots, roomProblem, roomRows, fallbackApproval, keptStop, stopMark, stoppedLine, toggleMember, withMention, closedNote, roomsLink, stopPhase, turnLine, type RoomPost,
 } from './rooms';
 import type { Approval } from './approvals';
 import { emptyLive } from './chat';
@@ -120,6 +120,27 @@ describe('room rules', () => {
     expect(firstLine('')).toBe('');
   });
 
+  test('first line keeps the marks that are part of the words', () => {
+    expect(firstLine('see my_file.md and snake_case_name')).toBe('see my_file.md and snake_case_name');
+    expect(firstLine('a > b, C# and 2*3*4')).toBe('a > b, C# and 2*3*4');
+    expect(firstLine('#1 pick')).toBe('#1 pick');
+    expect(firstLine('- **one** *two* _three_ `a_b_`')).toBe('one two three a_b_');
+    expect(firstLine('* item')).toBe('item');
+    expect(firstLine('use `_x_` here')).toBe('use _x_ here');
+  });
+
+  test('first line skips fences and a question form', () => {
+    const form = '```question-form\n{"id": "f"}\n```';
+    expect(firstLine(form)).toBe('');
+    expect(firstLine(`${form}\nThen this`)).toBe('Then this');
+    expect(firstLine('```question-form\n{"id": "f"}')).toBe('');
+    expect(firstLine('~~~py\nprint(1)\n~~~')).toBe('print(1)');
+  });
+
+  test('first line never cuts inside a surrogate pair', () => {
+    expect(firstLine('abc\u{1F600}def', 5)).toBe('abc…');
+  });
+
   test('reply bar and reply line', () => {
     expect(replyBar(bots, room.posts[0])).toBe('Replying to Writer: Draft ready');
     expect(replyLine(room, bots, post({}))).toBe('');
@@ -164,16 +185,45 @@ describe('the stopped line', () => {
     id: 'r', conversation_id: 'c1', posts: [{ id: 'p1' }], open_turn: { speaker: 'cw', task_session: 's1' }, ...over,
   })!;
   const mark = stopMark(at(), 'Writer');
+  const gone = (posts: { id: string; author?: string }[] = [{ id: 'p1' }]) => at({ open_turn: null, posts });
 
-  it('stays while the stopped turn closes and after it has', () => {
+  it('says stopping while the stopped session is still the room\'s, whatever is posted', () => {
+    expect(stopPhase(mark, at())).toBe('stopping');
+    expect(stopPhase(mark, at({ posts: [{ id: 'p1' }, { id: 'p2' }] }))).toBe('stopping');
     expect(keptStop(mark, at())).toBe(mark);
-    expect(keptStop(mark, at({ open_turn: null }))).toBe(mark);
   });
-  it('goes with a new post, a new session or another conversation', () => {
-    expect(keptStop(mark, at({ posts: [{ id: 'p1' }, { id: 'p2' }] }))).toBeNull();
-    expect(keptStop(mark, at({ open_turn: { speaker: 'cw', task_session: 's2' } }))).toBeNull();
-    expect(keptStop(mark, at({ open_turn: null, conversation_id: 'c2' }))).toBeNull();
-    expect(keptStop(null, at())).toBeNull();
+  it('says stopped once the session has gone', () => {
+    expect(stopPhase(mark, gone())).toBe('stopped');
+    expect(stopPhase(mark, gone([{ id: 'p1' }, { id: 'p2', author: 'user' }]))).toBe('stopped');
+  });
+  it('says nothing when the stopped bot\'s reply arrived anyway', () => {
+    expect(stopPhase(mark, gone([{ id: 'p1' }, { id: 'p2', author: 'cw' }]))).toBeNull();
+  });
+  it('goes with a post after it showed, a new session or another conversation', () => {
+    const shown = keptStop(mark, gone())!;
+    expect(keptStop(shown, gone())).toBe(shown);
+    expect(stopPhase(shown, gone([{ id: 'p1' }, { id: 'p2', author: 'user' }]))).toBeNull();
+    expect(stopPhase(mark, at({ open_turn: { speaker: 'cw', task_session: 's2' } }))).toBeNull();
+    expect(stopPhase(mark, at({ open_turn: null, conversation_id: 'c2' }))).toBeNull();
+    expect(stopPhase(null, at())).toBeNull();
+  });
+  it('words the line above the composer', () => {
+    expect(turnLine(at(), bots, null)).toBe('Copywriter is working…');
+    expect(turnLine(at(), bots, 'stopping')).toBe('Stopping Copywriter…');
+  });
+});
+
+describe('small rules of the screens', () => {
+  it('says why a form cannot be answered', () => {
+    expect(closedNote(true, true, 'Offline.')).toBe('You can answer when the bot has finished.');
+    expect(closedNote(false, false, 'Offline.')).toBe('Offline.');
+    expect(closedNote(true, false, 'Offline.')).toBe('Offline.');
+    expect(closedNote(false, true, 'Offline.')).toBeUndefined();
+  });
+  it('offers New room only once a read found none', () => {
+    expect(roomsLink(null)).toEqual({ label: 'All rooms', path: '/rooms' });
+    expect(roomsLink([])).toEqual({ label: 'New room', path: '/rooms/edit' });
+    expect(roomsLink([readRoom({ id: 'r' })!])).toEqual({ label: 'All rooms', path: '/rooms' });
   });
 });
 

@@ -1,5 +1,5 @@
 import { emptyLive, shownText } from './chat';
-import { haltedUnknown, startTurn, streamState, turnEvent, withHalted, type TurnState } from './roomTurn';
+import { haltedUnknown, quietPass, startTurn, streamState, turnEvent, withHalted, type TurnState } from './roomTurn';
 
 const tokenEvent = (text: string) => ({ kind: 'token', text });
 const paused = (session: string): TurnState =>
@@ -59,5 +59,20 @@ describe('what an event says of its stream', () => {
   it('goes on at any other event, an error of the session among them', () => {
     expect(streamState(tokenEvent('x'))).toBeNull();
     expect(streamState({ id: '1', kind: 'error', data: { message: 'tool failed' } })).toBeNull();
+  });
+});
+
+describe('the lead\'s PASS', () => {
+  const said = (text: string) => turnEvent(startTurn('a'), 'a', tokenEvent(text)).live;
+
+  it('is not shown when the lead says it', () => {
+    for (const text of ['PASS', 'pass.', 'Pass !;']) expect(shownText(quietPass(said(text), 'zen', 'zen'))).toBe('');
+  });
+
+  it('leaves other words, and another bot\'s PASS, as they are', () => {
+    for (const text of ['PASS the salt', 'Password']) expect(shownText(quietPass(said(text), 'zen', 'zen'))).toBe(text);
+    const other = said('PASS');
+    expect(quietPass(other, 'cw', 'zen')).toBe(other);
+    expect(quietPass(other, '', '')).toBe(other);
   });
 });
