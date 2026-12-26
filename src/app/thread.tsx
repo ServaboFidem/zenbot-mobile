@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/Icon';
 import { AttachmentView } from '@/components/AttachmentView';
+import { ChipRow } from '@/components/ChipRow';
 import { Markdown } from '@/components/Markdown';
 import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
@@ -19,16 +20,19 @@ import {
   canRetry, emptyReplyNote, followsEnd, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING,
   stepsSummary, stopNote, type Exchange, type Live,
 } from '@/lib/chat';
+import { blindLine, holdLine, MAX_FILES, NO_CAMERA, sendable, type Picked } from '@/lib/chatFiles';
 import { canStartNew, NEW_NOTE, NEW_TITLE, pickerRows, shownTitle } from '@/lib/conversations';
 import {
   actionFailure, conversationStatus, elsewhere, pauseActions, refusalFor, runningIn, sessionsIn, statusOf, STILL_DOWN,
   type PauseAction, type SessionRefusal,
 } from '@/lib/sessions';
+import { pickFiles, pickPhotos, takePhoto } from '@/lib/files';
 import { MONO, useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
-import { ASSISTANT_ID, useChat } from '@/state/chat';
+import { ASSISTANT_ID, useChat, type SendOptions } from '@/state/chat';
 import { useSpeech } from '@/state/speech';
+import { useUploads } from '@/state/uploads';
 
 const SYNC_MS = 10_000;
 
@@ -55,6 +59,9 @@ export default function Thread() {
   // why an action on a session was refused: kept here, not in the paused card, which goes once the sessions are read again
   const [refusal, setRefusal] = useState<SessionRefusal | null>(null);
   const [picking, setPicking] = useState(false); // the Conversations sheet is open
+  const [attaching, setAttaching] = useState(false); // the sheet that adds a file is open
+  const [noCamera, setNoCamera] = useState(false); // the owner refused the camera
+  const { chips, add, remove, take } = useUploads();
   const scroll = useRef<ScrollViewInstance>(null);
   const end = useRef({ follow: true, y: 0 }); // whether new text scrolls the thread, and where it was scrolled to last
   const bot = bots.find(b => b.id === botId);
@@ -99,17 +106,57 @@ export default function Thread() {
   useEffect(() => { end.current.follow = true; }, [botId, convId]);
   useEffect(() => { toEnd(); }, [convId, opening, exchanges.length, shownLength, stepCount, pausedCount, live?.live.paused, refusal]);
 
-  const submit = async (text: string, opts: { answersTo?: string } = {}) => {
+  const beforeSend = () => {
     stopSpeech(); // a new message: the last reply's reading is over
     setRefusal(null);
     end.current.follow = true;
     toEnd();
+  };
+
+  /** Sends the message being written, with its files. */
+  const submit = async () => {
+    beforeSend();
+    const files = take();
+    let taken = false;
     try {
-      await send(botId, text, { newTopic: zen && newTopic, ...opts });
-      if (!opts.answersTo) setDraft('');
-      setNewTopic(false);
+      await send(botId, draft, {
+        newTopic: zen && newTopic, uploads: files.ids, fileNames: files.names, still: files.still,
+        // only here: `send` also resolves when nothing was sent, and then the draft and the files stay
+        onTaken: () => {
+          taken = true;
+          setDraft('');
+          setNewTopic(false);
+          files.done(true);
+        },
+      });
     } catch {
       // the error line shows under the thread; the draft stays
+    } finally {
+      if (!taken) files.done(false);
+    }
+  };
+
+  /** Sends a message that is not the one being written (a form's answer, or one sent again): the draft and the files
+   *  under it stay. */
+  const sendApart = async (text: string, opts: SendOptions) => {
+    beforeSend();
+    try {
+      await send(botId, text, { newTopic: zen && newTopic, ...opts });
+      setNewTopic(false);
+    } catch {
+      // the error line shows under the thread
+    }
+  };
+
+  /** Runs one of the pickers from the sheet. */
+  const attach = async (picker: () => Promise<Picked[] | 'denied'>) => {
+    setAttaching(false);
+    try {
+      const picked = await picker();
+      if (picked === 'denied') setNoCamera(true);
+      else add(picked);
+    } catch {
+      // the device could not give the files: nothing is added
     }
   };
 
@@ -147,7 +194,9 @@ export default function Thread() {
   const reachable = connection !== 'unreachable';
   const canPick = sending !== botId && !opening && reachable;
   const workingElsewhere = elsewhere(running, botId, convId).length > 0;
-  const canSend = !!draft.trim() && !sending && !opening && reachable;
+  const hold = holdLine(chips);
+  const blind = blindLine(bot, chips);
+  const canSend = (!!draft.trim() || sendable(chips).ids.length > 0) && !hold && !sending && !opening && reachable;
 
   return (
     <MainScreen>
@@ -207,13 +256,13 @@ export default function Thread() {
               imageHeaders={client?.headers() ?? {}} imageUrl={path => client?.url(path) ?? ''}
               approvalWhat={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }}
               onAction={key => act(x.session_id, key)}
-              onAnswer={text => submit(text, { answersTo: x.session_id })}
-              onRetry={() => submit(x.user)}
+              onAnswer={text => sendApart(text, { answersTo: x.session_id })}
+              onRetry={() => void sendApart(x.user, { uploads: x.files?.map(f => f.id), fileNames: x.files?.map(f => f.name) })}
               onCopy={async text => { await Clipboard.setStringAsync(text); showToast('Copied.'); }} />
           ))}
           {!opening && live && !exchanges.some(x => x.session_id === live.sessionId) && (
             <Fragment key={live.sessionId}>
-              <UserBubble x={{ user: live.text }} />
+              <UserBubble inert x={{ user: live.text, files: live.files?.map(n => ({ id: n, name: n, kind: '' })) }} />
               <LiveView live={live.live} botName={name} onAction={key => act(live.sessionId, key)} what={() => 'is waiting on your approval.'} />
               <Refused line={refusalFor(refusal, live.sessionId)} />
             </Fragment>
@@ -228,8 +277,14 @@ export default function Thread() {
           {!!error && <T style={{ color: t.dangerText, fontSize: 14 }}>{error}</T>}
         </ScrollView>
 
-        <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.canvas, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8) + 8 }}>
+        <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.canvas, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8) + 8, gap: 8 }}>
+          {chips.length > 0 && <ChipRow chips={chips} onRemove={remove} />}
+          {noCamera && <T style={{ color: t.dangerText, fontSize: 13 }}>{NO_CAMERA}</T>}
+          {!!hold && <T muted style={{ fontSize: 13 }}>{hold}</T>}
+          {!!blind && <T muted style={{ fontSize: 13 }}>{blind}</T>}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+            {/* usable while a reply is being made too: what is added then is sent after */}
+            <IconButton name="add" label="Add a file" onPress={() => { setNoCamera(false); setAttaching(true); }} />
             <TextInput
               value={draft}
               onChangeText={setDraft}
@@ -243,7 +298,7 @@ export default function Thread() {
               <IconButton name="stop_filled" label="Stop" onPress={() => void act(live.sessionId, 'stop')} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
             ) : (
               <IconButton name="send_filled" label="Send" disabled={!canSend} color={canSend ? t.onFill : t.muted}
-                onPress={() => void submit(draft)}
+                onPress={() => void submit()}
                 style={{ backgroundColor: canSend ? t.brandFill : t.surfaceSubtle }} />
             )}
           </View>
@@ -256,6 +311,13 @@ export default function Thread() {
           { key: 'new', label: NEW_TITLE, note: NEW_NOTE, disabled: !canStartNew(conv), onPress: () => void pick(null) },
           ...pickerRows(lists[botId]?.conversations ?? [], convId, id => conversationStatus(running, botId, id))
             .map(row => ({ ...row, onPress: () => void pick(row.key) })),
+        ]} />
+      )}
+      {attaching && (
+        <ChoiceSheet visible title="Add to your message" onCancel={() => setAttaching(false)} choices={[
+          { key: 'camera', label: 'Take a photo', icon: 'camera', onPress: () => void attach(takePhoto) },
+          { key: 'photos', label: 'Photos', icon: 'image', onPress: () => void attach(() => pickPhotos(MAX_FILES)) },
+          { key: 'files', label: 'Files', icon: 'document', onPress: () => void attach(pickFiles) },
         ]} />
       )}
     </MainScreen>
@@ -279,12 +341,17 @@ function Divider({ text }: { text: string }) {
   );
 }
 
-function UserBubble({ x }: { x: Pick<Exchange, 'user' | 'files'> }) {
+function UserBubble({ x }: {
+  x: Pick<Exchange, 'user' | 'files'>;
+  /** Its file rows cannot be tapped: a message on its way has their names only, not their ids. */
+  inert?: boolean;
+}) {
   const t = useTheme();
   return (
     <View style={{ alignSelf: 'flex-end', maxWidth: '82%', gap: 6, alignItems: 'flex-end' }}>
-      {x.files?.map(f => (
-        <View key={f.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }}>
+      {x.files?.map((f, i) => (
+        // by place too: on a message on its way the id is the name, and two files may share one
+        <View key={`${i}-${f.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }}>
           <Icon name="attach" size={16} color={t.ink} />
           <T style={{ fontSize: 13 }}>{f.name}</T>
         </View>

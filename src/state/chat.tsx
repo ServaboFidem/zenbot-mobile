@@ -532,7 +532,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           'POST', '/orchestrate', { text: task, new_topic: !!opts.newTopic, ...(uploads.length ? { uploads } : {}) }, limitFor(uploads)));
         if (routed.outcome === 'room') {
           opts.onTaken?.(); // the files went to the room with it
-          await open(botId);
+          // the message is taken: a failed read here must not say it was not sent
+          await open(botId).catch(() => {});
           // the room the message went to opens, as on the desktop; the thread keeps a line saying where it went
           if (routed.room_id) router.push({ pathname: '/rooms/[id]', params: { id: routed.room_id } });
           else setNotice(botId, 'ZenBot handed this to a room. Find it under More › Rooms.');
@@ -545,7 +546,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             { task, conversation_id: routed.conversation_id, ...(files.length ? { uploads: files } : {}) }, limitFor(files)));
           opts.onTaken?.();
           setNotice(botId, 'ZenBot handed this to the design studio. Open it on your computer to see the design.');
-          await open(botId);
+          await open(botId).catch(() => {}); // taken, as above
           return;
         }
       }

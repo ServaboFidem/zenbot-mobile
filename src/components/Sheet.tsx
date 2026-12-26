@@ -3,6 +3,7 @@
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { IconName } from '@/lib/icon-paths';
 import { useTheme } from '@/lib/theme';
 import { Icon } from './Icon';
 import { Button } from './ui';
@@ -41,7 +42,7 @@ export function ChoiceSheet({ visible, title, choices, oneLine, onCancel }: {
   visible: boolean; title: string;
   /** Cuts each label and note to one line, for words the app did not write. */
   oneLine?: boolean;
-  choices: { key: string; label: string; note?: string; current?: boolean; danger?: boolean; disabled?: boolean; onPress: () => void }[];
+  choices: { key: string; label: string; icon?: IconName; note?: string; current?: boolean; danger?: boolean; disabled?: boolean; onPress: () => void }[];
   onCancel: () => void;
 }) {
   const t = useTheme();
@@ -61,6 +62,7 @@ export function ChoiceSheet({ visible, title, choices, oneLine, onCancel }: {
                 disabled={c.disabled} onPress={c.onPress}
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 8,
                   borderTopWidth: i ? 1 : 0, borderTopColor: t.line, opacity: c.disabled ? 0.45 : pressed ? 0.7 : 1 })}>
+                {c.icon && <Icon name={c.icon} color={t.ink} />}
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text numberOfLines={oneLine ? 1 : undefined} style={{ fontSize: 16, color: c.danger ? t.dangerText : t.ink, fontWeight: c.current ? '600' : '400' }}>{c.label}</Text>
                   {!!c.note && <Text numberOfLines={oneLine ? 1 : undefined} style={{ fontSize: 13, color: t.muted }}>{c.note}</Text>}
