@@ -112,8 +112,8 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
     speaker.approvals(approvals, approvalsCheckedAt !== null, id => botName(bots, id), pathname);
   }, [speaker, approvals, approvalsCheckedAt, bots, pathname]);
 
-  useEffect(() => onReplyFinished((botId, reply, outcome, startedHere) => {
-    speaker.replyFinished(botId, reply, outcome, startedHere).catch(() => {});
+  useEffect(() => onReplyFinished((botId, reply, outcome, startedHere, shown) => {
+    speaker.replyFinished(botId, reply, outcome, startedHere && shown).catch(() => {});
   }), [speaker, onReplyFinished]);
 
   const setPref = useCallback(async <K extends keyof SpeechPrefs>(k: K, v: SpeechPrefs[K]) => {
