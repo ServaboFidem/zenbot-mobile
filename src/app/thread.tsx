@@ -29,6 +29,10 @@ import {
   type PauseAction, type SessionRefusal,
 } from '@/lib/sessions';
 import { pickFiles, pickPhotos, takePhoto } from '@/lib/files';
+import {
+  canRemember, mayPress, REMEMBER_TIMEOUT_MS, REMEMBERED_TOAST, rememberBody, rememberFailure, rememberLabel,
+  type Remembering,
+} from '@/lib/remember';
 import { useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
@@ -48,7 +52,7 @@ export default function Thread() {
     bots, conversations, lists, isSwitching, running, sending, errorFor, noticeFor, open, loadList, switchTo, send, syncSessions, stop, resume, retry, wrapUp,
     clearError, loadBots,
   } = useChat();
-  const { client, approvals, connection } = useApp();
+  const { client, approvals, connection, load, showToast } = useApp();
   const speech = useSpeech();
   const { setViewingBot, stop: stopSpeech } = speech;
   const canRead = speech.available && speech.voice.state === 'ready';
@@ -61,6 +65,9 @@ export default function Thread() {
   const [attaching, setAttaching] = useState(false); // the sheet that adds a file is open
   const [attachLine, setAttachLine] = useState(''); // why a picker gave nothing: the camera refused, or it failed
   const { chips, add, remove, take } = useUploads();
+  // where each reply's Remember this stands, by session id; kept until the screen closes
+  const [remembering, setRemembering] = useState<Record<string, Remembering>>({});
+  const remembered = useRef(remembering); // the same, read at once: a second press can come before the state lands
   const scroll = useRef<ScrollViewInstance>(null);
   const end = useRef({ follow: true, y: 0 }); // whether new text scrolls the thread, and where it was scrolled to last
   const bot = bots.find(b => b.id === botId);
@@ -179,6 +186,28 @@ export default function Thread() {
     }
   };
 
+  const mark = (sessionId: string, state?: Remembering) => {
+    const next = { ...remembered.current };
+    if (state) next[sessionId] = state;
+    else delete next[sessionId];
+    remembered.current = next;
+    setRemembering(next);
+  };
+
+  /** Stores a reply as a fact on the computer; what became of it shows on its button and under it. */
+  const remember = async (x: Exchange) => {
+    if (!mayPress(remembered.current[x.session_id])) return;
+    mark(x.session_id, 'busy');
+    try {
+      await load(c => c.request('POST', '/memory', rememberBody(x), { timeoutMs: REMEMBER_TIMEOUT_MS }));
+      mark(x.session_id, 'done');
+      showToast(REMEMBERED_TOAST);
+    } catch (e) {
+      const line = rememberFailure(e);
+      mark(x.session_id, line ? { line } : undefined);
+    }
+  };
+
   /** Shows the conversation picked in the sheet; null starts a new one. The draft stays. */
   const pick = async (id: string | null) => {
     setPicking(false);
@@ -262,6 +291,7 @@ export default function Thread() {
               approvalWhat={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }}
               onAction={key => act(x.session_id, key)}
               onAnswer={text => sendApart(text, { answersTo: x.session_id })}
+              remembering={remembering[x.session_id]} onRemember={() => void remember(x)}
               onRetry={() => void sendApart(x.user, { uploads: x.files?.map(f => f.id), fileNames: x.files?.map(f => f.name) })} />
           ))}
           {!opening && live && !exchanges.some(x => x.session_id === live.sessionId) && (
@@ -329,7 +359,7 @@ export default function Thread() {
   );
 }
 
-/** Why the computer refused what a button asked of the exchange above it. */
+/** Why what a button asked of the exchange above it was not done, or may not have been. */
 function Refused({ line }: { line: string }) {
   const t = useTheme();
   return line ? <T style={{ color: t.dangerText, fontSize: 14 }}>{line}</T> : null;
@@ -365,10 +395,11 @@ function UserBubble({ x, inert, imageHeaders, imageUrl }: {
   );
 }
 
-function ExchangeView({ x, convId, botName, live, refused, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry }: {
+function ExchangeView({ x, convId, botName, live, refused, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry, remembering, onRemember }: {
   x: Exchange; convId: string; botName: string; live: Live | null; refused: string; last: boolean; busy: boolean; answered: string | null;
   imageHeaders: Record<string, string>; imageUrl: (path: string) => string; approvalWhat: (id: string) => string;
   onAction: (key: PauseAction) => Promise<Acted>; onAnswer: (text: string) => Promise<void>; onRetry: () => void;
+  remembering?: Remembering; onRemember: () => void;
 }) {
   const t = useTheme();
   const who = x.bot_name || botName;
@@ -383,6 +414,7 @@ function ExchangeView({ x, convId, botName, live, refused, last, busy, answered,
   const why = stopNote(x);
   const ending = emptyReplyNote(x) || outcomeLabel(x);
   const copies = !!x.reply && (x.outcome === 'done' || x.outcome === 'cut_short');
+  const remembers = canRemember(x, !!live);
   return (
     <View style={{ gap: 14 }}>
       <UserBubble x={x} imageHeaders={imageHeaders} imageUrl={imageUrl} />
@@ -423,12 +455,20 @@ function ExchangeView({ x, convId, botName, live, refused, last, busy, answered,
             </View>
           )}
           {!!x.context_overrun && <T muted style={{ fontSize: 13 }}>{OVERRUN_NOTICE}</T>}
-          {(copies || !!x.set_aside) && (
+          {(copies || remembers || !!x.set_aside) && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               {copies && <CopyButton compact text={x.reply} label="Copy reply" />}
+              {remembers && (
+                <Pressable accessibilityRole="button" disabled={!mayPress(remembering)} onPress={onRemember} hitSlop={4}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 8, opacity: pressed ? 0.6 : 1 })}>
+                  <Icon name="sparkle" size={16} color={t.muted} />
+                  <T muted style={{ fontSize: 13 }}>{rememberLabel(remembering)}</T>
+                </Pressable>
+              )}
               {!!x.set_aside && <T muted style={{ fontSize: 13 }}>Set aside</T>}
             </View>
           )}
+          {remembers && typeof remembering === 'object' && <Refused line={remembering.line} />}
         </View>
       )}
       <Refused line={refused} />
