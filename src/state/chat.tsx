@@ -1,4 +1,4 @@
-// Chat: each bot's current conversation and every reply being made, started here or on the computer. The live sessions
+// Chat: each bot's conversations, the one shown of them, and every reply being made, started here or on the computer. The live sessions
 // live here, not in the thread screen, so leaving a thread keeps following them (the working strip shows them) and
 // coming back shows them. What to follow and what to show is decided in src/lib/sessions.ts.
 
@@ -9,6 +9,7 @@ import { router } from 'expo-router';
 
 import { makeBatcher } from '@/lib/batch';
 import { chattable, type Conversation } from '@/lib/chat';
+import { COULD_NOT_OPEN, keepsRead, RECENT_LIMIT, type BotConversations, type ConversationBrief } from '@/lib/conversations';
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
 import {
@@ -45,15 +46,27 @@ interface Stream {
 
 interface ChatValue {
   bots: Bot[];
+  /** The conversation shown for each bot. */
   conversations: Record<string, Conversation | null>;
+  lists: Record<string, BotConversations>;
+  /** The newest conversations across bots, each with its `owner`. */
+  recent: ConversationBrief[];
+  /** The bot a switch is on its way for. */
+  switching: string | null;
   running: RunMap;
   /** The newest session followed in a bot's chat. */
   runningFor(botId: string): Running | null;
   sending: string | null; // the bot a send is on its way to
-  error: string;
   /** Answers the list it read. */
   loadBots(): Promise<Bot[]>;
+  /** Shows the computer's current conversation for the bot and answers it. During a switch for that bot it reads nothing
+   *  and answers what is shown. */
   open(botId: string): Promise<Conversation | null>;
+  /** Makes a conversation current on the computer and shows it; null starts a new one. Answers whether it did. Never
+   *  throws. */
+  switchTo(botId: string, conversationId: string | null): Promise<boolean>;
+  /** Never throws; on a failed read `recent` stays as it was. */
+  loadRecent(): Promise<void>;
   send(botId: string, text: string, opts?: { newTopic?: boolean; answersTo?: string }): Promise<void>;
   /** Reads the computer's sessions and follows the ones not followed yet. Answers the list, or null when it could not
    *  be read. Reads never overlap: a call made during one gets the answer of the next. It never throws, and its
@@ -65,8 +78,9 @@ interface ChatValue {
   /** Answers whether the session resumed. */
   retry(sessionId: string): Promise<boolean>;
   wrapUp(sessionId: string): Promise<void>;
-  clearError(): void;
-  notice: string;
+  errorFor(botId: string): string;
+  noticeFor(botId: string): string;
+  clearError(botId: string): void;
   /** Called when a followed session has ended and its conversation is read again: the bot, its reply, the exchange's
    *  outcome, and whether it was sent from this phone. Answers an unsubscribe. */
   onReplyFinished(fn: ReplyListener): () => void;
@@ -88,17 +102,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [conversations, setConversations] = useState<Record<string, Conversation | null>>({});
   const [running, setRunning] = useState<RunMap>({});
   const [sending, setSending] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [lists, setLists] = useState<Record<string, BotConversations>>({});
+  const [recent, setRecent] = useState<ConversationBrief[]>([]);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [notices, setNotices] = useState<Record<string, string>>({});
   // `bots` and `running` as last set, for syncSessions to read without being made again on every token
   const botsNow = useRef<Bot[]>([]);
   const runningNow = useRef<RunMap>({});
+  const conversationsNow = useRef<Record<string, Conversation | null>>({}); // `conversations` as last set
+  // the id of the conversation each bot shows. It runs ahead of `conversations` only while `open` reads a new current one
+  const shownId = useRef<Record<string, string | null>>({});
+  const queues = useRef(new Map<string, ReturnType<typeof oneAtATime<Conversation | null>>>()); // a bot's conversation reads
+  const wantsCurrent = useRef(new Set<string>()); // the bots whose next queued read must follow the computer's current one
+  const switches = useRef(new Map<string, Promise<boolean>>()); // the newest switch on its way for a bot
+  const switched = useRef<Record<string, number>>({}); // how many switches have landed for a bot
+  const listReads = useRef({ begun: 0, kept: {} as Record<string, number> }); // numbers the list reads, to keep the newest
   const streams = useRef(new Map<string, Stream>());
   const ended = useRef(new Set<string>()); // sessions that are over: a list read before they ended must not bring them back
   // the one record of the sessions sent from this phone, however they came to be followed: a list can name one first
   const sentHere = useRef(new Set<string>());
-  const lostTouch = useRef<string | null>(null); // the session the LOST_TOUCH error is about
+  const lostTouch = useRef(new Map<string, string>()); // for each bot, the session its LOST_TOUCH error is about
   const [oneRead] = useState(() => oneAtATime<SessionBrief[] | null>());
+  const [oneRecentRead] = useState(() => oneAtATime<void>());
   const unmounted = useRef(false);
   const replyListeners = useRef(new Set<ReplyListener>());
 
@@ -134,17 +160,128 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     readCache<Bot[]>('bots').then(c => { if (c && !botsNow.current.length) keepBots(c.value); });
   }, [keepBots]);
 
+  const setError = useCallback((botId: string, line: string) => setErrors(m => ({ ...m, [botId]: line })), []);
+  const setNotice = useCallback((botId: string, line: string) => setNotices(m => ({ ...m, [botId]: line })), []);
+
+  const show = useCallback((botId: string, record: Conversation | null) => {
+    shownId.current[botId] = record?.id ?? null;
+    conversationsNow.current = { ...conversationsNow.current, [botId]: record };
+    setConversations(conversationsNow.current);
+    writeCache(`conversation.${botId}`, record);
+  }, []);
+
+  /** Reads a bot's list. One that lands after a list asked for later is answered but not kept. */
+  const readList = useCallback(async (botId: string): Promise<BotConversations | null> => {
+    const n = ++listReads.current.begun;
+    const list = await load(c => c.request<BotConversations | null>('GET', `/bots/${encodeURIComponent(botId)}/conversations`));
+    const { kept } = listReads.current;
+    if (list && Array.isArray(list.conversations) && n > (kept[botId] ?? 0)) {
+      kept[botId] = n;
+      setLists(m => ({ ...m, [botId]: list }));
+    }
+    return list;
+  }, [load]);
+
+  /** The one read a bot's queue runs. Calls that wait together share one read, so what it does is decided when it begins:
+   *  it follows the computer's current conversation when any of them was `open`, else reads the shown one again. */
+  const readConversation = useCallback(async (botId: string): Promise<Conversation | null> => {
+    const landed = () => switched.current[botId] ?? 0;
+    const asked = wantsCurrent.current.delete(botId);
+    if ((asked || !shownId.current[botId]) && !switches.current.has(botId)) {
+      const before = landed();
+      const list = await readList(botId);
+      // The owner's choice wins: a switch on its way will say what is shown, and one that landed during this read did
+      // already, which this list may be too old to know.
+      if (!switches.current.has(botId) && landed() === before) {
+        shownId.current[botId] = list?.current ?? null;
+        if (!list?.current) {
+          show(botId, null);
+          return null;
+        }
+      }
+    }
+    const id = shownId.current[botId];
+    if (!id) return conversationsNow.current[botId] ?? null; // nothing shown yet, and a switch is on its way
+    const before = landed();
+    try {
+      const record = await load(c => c.request<Conversation>('GET', `/conversations/${encodeURIComponent(id)}`));
+      // Dropped when the owner has switched away since: it would put the old conversation back on screen. The count also
+      // drops it after a switch away and back, whose answer is newer. The caller still gets what was read.
+      if (keepsRead(record.id, shownId.current[botId]) && landed() === before) show(botId, record);
+      return record;
+    } catch (e) {
+      shownId.current[botId] = conversationsNow.current[botId]?.id ?? null; // the screen did not move, so neither does this
+      throw e;
+    }
+  }, [load, readList, show]);
+
+  const queued = useCallback((botId: string) => {
+    let queue = queues.current.get(botId);
+    if (!queue) queues.current.set(botId, queue = oneAtATime<Conversation | null>());
+    return queue(() => readConversation(botId));
+  }, [readConversation]);
+
   const open = useCallback(async (botId: string): Promise<Conversation | null> => {
     const cached = await readCache<Conversation | null>(`conversation.${botId}`);
-    if (cached) setConversations(m => (botId in m ? m : { ...m, [botId]: cached.value }));
-    const list = await load(c => c.request<{ current: string | null }>('GET', `/bots/${encodeURIComponent(botId)}/conversations`));
-    const record = list?.current
-      ? await load(c => c.request<Conversation>('GET', `/conversations/${encodeURIComponent(list.current!)}`))
-      : null;
-    setConversations(m => ({ ...m, [botId]: record }));
-    writeCache(`conversation.${botId}`, record);
-    return record;
-  }, [load]);
+    if (cached && !(botId in conversationsNow.current)) {
+      conversationsNow.current = { ...conversationsNow.current, [botId]: cached.value };
+      setConversations(conversationsNow.current);
+    }
+    // the computer's current one is about to be the one the owner picked: reading it now could show the one before
+    if (switches.current.has(botId)) return conversationsNow.current[botId] ?? null;
+    wantsCurrent.current.add(botId);
+    return queued(botId);
+  }, [queued]);
+
+  /** Reads the shown conversation again by its id, whatever the computer's current one is by now. */
+  const readShown = useCallback((botId: string) => (shownId.current[botId] ? queued(botId) : open(botId)), [queued, open]);
+
+  const makeCurrent = useCallback(async (botId: string, conversationId: string | null): Promise<boolean> => {
+    setError(botId, '');
+    setNotice(botId, '');
+    try {
+      const path = `/bots/${encodeURIComponent(botId)}/conversations`;
+      const record = conversationId
+        ? await load(c => c.request<Conversation>('POST', `${path}/${encodeURIComponent(conversationId)}/current`, {}))
+        : { id: (await load(c => c.request<ConversationBrief>('POST', path, {}))).id, owner: botId, title: '', exchanges: [] };
+      switched.current[botId] = (switched.current[botId] ?? 0) + 1;
+      show(botId, record);
+      readList(botId).catch(() => {});
+      return true;
+    } catch {
+      setError(botId, COULD_NOT_OPEN);
+      return false;
+    }
+  }, [load, readList, setError, setNotice, show]);
+
+  const switchTo = useCallback(async (botId: string, conversationId: string | null): Promise<boolean> => {
+    // a bot's switches go one after another, so the computer and the phone both end on the one asked for last
+    const before = switches.current.get(botId) ?? Promise.resolve(true);
+    const mine = before.then(() => makeCurrent(botId, conversationId));
+    switches.current.set(botId, mine);
+    setSwitching(botId);
+    const did = await mine;
+    if (switches.current.get(botId) === mine) {
+      switches.current.delete(botId);
+      setSwitching([...switches.current.keys()].at(-1) ?? null); // another bot's may still be on its way
+    }
+    return did;
+  }, [makeCurrent]);
+
+  const loadRecent = useCallback(() => oneRecentRead(async () => {
+    try {
+      const r = await load(c => c.request<{ conversations: ConversationBrief[] }>('GET', `/conversations?limit=${RECENT_LIMIT}`));
+      if (!Array.isArray(r?.conversations)) return;
+      setRecent(r.conversations);
+      writeCache('conversations.recent', r.conversations);
+    } catch {
+      // the connection bar already says the computer cannot be reached
+    }
+  }), [load, oneRecentRead]);
+
+  useEffect(() => {
+    readCache<ConversationBrief[]>('conversations.recent').then(c => { if (c) setRecent(now => (now.length ? now : c.value)); });
+  }, []);
 
   // What a stream calls later. `signedOut` is made again on every render of the app's provider, and following and
   // syncing call each other: through a ref, neither makes `follow` (and so `syncSessions`) anew.
@@ -161,9 +298,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const stream: Stream = { stop: () => {}, batch };
     streams.current.set(sessionId, stream); // before it opens, so two calls in a row open one
     updateRunning(m => begin(m, r));
-    if (lostTouch.current === sessionId) {
-      lostTouch.current = null;
-      setError(shown => (shown === LOST_TOUCH ? '' : shown));
+    if (lostTouch.current.get(botId) === sessionId) {
+      lostTouch.current.delete(botId);
+      setErrors(m => (m[botId] === LOST_TOUCH ? { ...m, [botId]: '' } : m));
     }
 
     const end = (reason: unknown) => {
@@ -174,8 +311,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (how.ended) ended.current.add(sessionId);
       if (how.finishNow) updateRunning(m => finish(m, sessionId)); // so a sync during the read below follows it again
       if (how.lost) {
-        lostTouch.current = sessionId;
-        setError(LOST_TOUCH);
+        lostTouch.current.set(botId, sessionId);
+        setError(botId, LOST_TOUCH);
       }
       // read the conversation again, which now holds the reply
       open(botId)
@@ -205,7 +342,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         if (e.kind === 'end' || (e.kind === 'error' && e.data?.reason)) end(e.data?.reason);
       },
     });
-  }, [client, open, refreshApprovals, updateRunning]);
+  }, [client, open, refreshApprovals, setError, updateRunning]);
 
   const readSessions = useCallback(async (): Promise<SessionBrief[] | null> => {
     try {
@@ -245,8 +382,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const send = useCallback(async (botId: string, text: string, opts: { newTopic?: boolean; answersTo?: string } = {}) => {
     const task = text.trim();
     if (!task || sending) return;
-    setError('');
-    setNotice('');
+    setError(botId, '');
+    setNotice(botId, '');
     setSending(botId);
     try {
       // a message to ZenBot is routed first, unless it answers ZenBot's own question form
@@ -257,25 +394,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           await open(botId);
           // the room the message went to opens, as on the desktop; the thread keeps a line saying where it went
           if (routed.room_id) router.push({ pathname: '/rooms/[id]', params: { id: routed.room_id } });
-          else setNotice('ZenBot handed this to a room. Find it under More › Rooms.');
+          else setNotice(botId, 'ZenBot handed this to a room. Find it under More › Rooms.');
           return;
         }
         if (routed.outcome === 'studio' && routed.bot_id) {
           // a design starts in the design bot's own conversation, as on the desktop; the studio stays on the computer
           await load(c => c.request('POST', `/bots/${encodeURIComponent(routed.bot_id!)}/tasks`, { task, conversation_id: routed.conversation_id }));
-          setNotice('ZenBot handed this to the design studio. Open it on your computer to see the design.');
+          setNotice(botId, 'ZenBot handed this to the design studio. Open it on your computer to see the design.');
           await open(botId);
           return;
         }
       }
       await startTask(botId, task, opts.answersTo ? { answers_to: opts.answersTo } : {});
     } catch (e) {
-      setError(e instanceof HttpError ? e.detail || e.message : e instanceof Unreachable ? "Can't reach ZenBot. The message was not sent." : String(e));
+      setError(botId, e instanceof HttpError ? e.detail || e.message : e instanceof Unreachable ? "Can't reach ZenBot. The message was not sent." : String(e));
       throw e;
     } finally {
       setSending(null);
     }
-  }, [sending, load, open, startTask]);
+  }, [sending, load, open, setError, setNotice, startTask]);
 
   const act = useCallback(async <T,>(sessionId: string, action: string): Promise<T> => {
     try {
@@ -291,7 +428,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const wrapUp = useCallback(async (sessionId: string) => { await act(sessionId, 'wrap-up'); }, [act]);
   const retry = useCallback(async (sessionId: string) => !!(await act<{ resumed?: boolean }>(sessionId, 'retry')).resumed, [act]);
 
-  const clearError = useCallback(() => setError(''), []);
+  const clearError = useCallback((botId: string) => setError(botId, ''), [setError]);
 
   const onReplyFinished = useCallback((fn: ReplyListener) => {
     const set = replyListeners.current;
@@ -301,8 +438,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={{
-      bots, conversations, running, runningFor: botId => newestFor(running, botId), sending, error, notice, loadBots, open, send,
-      syncSessions, stop, resume, retry, wrapUp, clearError, onReplyFinished,
+      bots, conversations, lists, recent, switching, running, runningFor: botId => newestFor(running, botId), sending,
+      loadBots, open, switchTo, loadRecent, send, syncSessions, stop, resume, retry, wrapUp,
+      errorFor: botId => errors[botId] ?? '', noticeFor: botId => notices[botId] ?? '', clearError, onReplyFinished,
     }}>
       {children}
     </Ctx.Provider>

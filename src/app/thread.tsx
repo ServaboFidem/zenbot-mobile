@@ -37,7 +37,7 @@ export default function Thread() {
   const botId = param || ASSISTANT_ID;
   const zen = botId === ASSISTANT_ID;
   const {
-    bots, conversations, running, runningFor, sending, error, notice, open, send, syncSessions, stop, resume, retry, wrapUp, clearError, loadBots,
+    bots, conversations, running, runningFor, sending, errorFor, noticeFor, open, send, syncSessions, stop, resume, retry, wrapUp, clearError, loadBots,
   } = useChat();
   const { client, approvals, connection, showToast } = useApp();
   const speech = useSpeech();
@@ -53,6 +53,8 @@ export default function Thread() {
   const bot = bots.find(b => b.id === botId);
   const name = zen ? 'ZenBot' : bot?.name ?? botId;
   const conv = conversations[botId] ?? null;
+  const error = errorFor(botId);
+  const notice = noticeFor(botId);
   const live = runningFor(botId);
   const exchanges = (conv?.exchanges ?? []).filter(x => x.outcome !== 'edit');
 
@@ -63,7 +65,7 @@ export default function Thread() {
   const pausedCount = lives.filter(l => l.paused).length;
 
   useFocusEffect(useCallback(() => {
-    clearError();
+    clearError(botId);
     open(botId).catch(() => {});
     syncSessions();
     if (!bots.length) loadBots().catch(() => {});
