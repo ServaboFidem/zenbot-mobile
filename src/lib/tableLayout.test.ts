@@ -1,5 +1,5 @@
 import { parseMarkdown, type TableBlock } from './markdown';
-import { fillWidths, MAX_ROWS, moreRowsLine, shownLength, shownRows, tableWidths } from './tableLayout';
+import { fillWidths, MAX_COLS, MAX_ROWS, moreColsLine, moreRowsLine, shownCols, shownLength, shownRows, tableWidths } from './tableLayout';
 
 const table = (md: string) => parseMarkdown(md)[0] as TableBlock;
 const big = (rows: number, cols: number) =>
@@ -41,6 +41,36 @@ describe('fillWidths', () => {
   });
 });
 
+describe('a very wide table', () => {
+  it('draws the first 20 columns of the header and of each row', () => {
+    const t = big(3, 60);
+    expect(MAX_COLS).toBe(20);
+    expect(tableWidths(t)).toHaveLength(20);
+    expect(shownCols(t.head)).toHaveLength(20);
+    expect(shownCols(t.align)).toHaveLength(20);
+    expect(shownRows(t).map(r => r.length)).toEqual([20, 20, 20]);
+    expect(t.head).toHaveLength(60);
+    expect(t.rows[0]).toHaveLength(60);
+  });
+  it('leaves a 20-column table as it is', () => {
+    const t = big(3, 20);
+    expect(shownCols(t.head)).toEqual(t.head);
+    expect(shownRows(t)).toEqual(t.rows);
+    expect(tableWidths(t)).toHaveLength(20);
+  });
+  it('does not measure a cell past the 20th', () => {
+    const t = big(1, 21);
+    Object.defineProperty(t.head, 20, { get: () => { throw new Error('measured the 21st header cell'); } });
+    Object.defineProperty(t.rows[0], 20, { get: () => { throw new Error('measured the 21st cell'); } });
+    expect(tableWidths(t)).toHaveLength(20);
+  });
+  it('says how many columns are not shown', () => {
+    expect(moreColsLine(20)).toBe('');
+    expect(moreColsLine(21)).toBe('1 more column is not shown. Copy the reply to see them all.');
+    expect(moreColsLine(60)).toBe('40 more columns are not shown. Copy the reply to see them all.');
+  });
+});
+
 describe('a very large table', () => {
   it('draws the first 100 rows and counts the rest', () => {
     const t = big(2000, 5);
@@ -48,7 +78,7 @@ describe('a very large table', () => {
     expect(t.rows).toHaveLength(2000);
     expect(shownRows(t)).toHaveLength(100);
     expect(shownRows(t)[99]).toEqual(t.rows[99]);
-    expect(tableWidths(big(3, 60))).toHaveLength(60);
+    expect(tableWidths(big(3, 60))).toHaveLength(20);
   });
   it('says how many rows are not shown', () => {
     expect(moreRowsLine(100)).toBe('');

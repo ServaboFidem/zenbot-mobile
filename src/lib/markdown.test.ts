@@ -75,6 +75,14 @@ describe('tables', () => {
   });
   it('never throws on a reply still being written', () => {
     const full = 'Here:\n\n| A | B |\n|---|--:|\n| 1 | `x` |\n\n```py\nprint(1)\n```\n';
-    for (let n = 0; n <= full.length; n++) expect(() => parseMarkdown(full.slice(0, n))).not.toThrow();
+    const hasTable = (md: string) => parseMarkdown(md).some(b => b.type === 'table');
+    // parseMarkdown catches its own errors and answers a paragraph, so also check that the table is still there
+    const delimiter = '|---|--:|';
+    const from = full.indexOf(delimiter) + delimiter.length;
+    expect(hasTable(full)).toBe(true);
+    for (let n = 0; n <= full.length; n++) {
+      expect(() => parseMarkdown(full.slice(0, n))).not.toThrow();
+      if (n >= from) expect([n, hasTable(full.slice(0, n))]).toEqual([n, true]);
+    }
   });
 });

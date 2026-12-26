@@ -6,7 +6,7 @@ import { Linking, ScrollView, Text, View } from 'react-native';
 import { CopyButton } from '@/components/CopyButton';
 import { isProse, openable, parseMarkdown, plainOf, type Block, type Inline, type TableBlock } from '@/lib/markdown';
 import type { QuestionForm } from '@/lib/question-form';
-import { fillWidths, moreRowsLine, shownRows, tableWidths } from '@/lib/tableLayout';
+import { fillWidths, moreColsLine, moreRowsLine, shownCols, shownRows, tableWidths } from '@/lib/tableLayout';
 import { MONO, useTheme, type Theme } from '@/lib/theme';
 
 function inlines(c: Inline[], t: Theme, key = ''): ReactNode[] {
@@ -59,7 +59,7 @@ function CodeBlock({ b, t }: { b: Extract<Block, { type: 'code' }>; t: Theme }) 
 function TableView({ b, t }: { b: TableBlock; t: Theme }) {
   const [available, setAvailable] = useState(0);
   const widths = fillWidths(tableWidths(b), available);
-  const more = moreRowsLine(b.rows.length);
+  const more = [moreRowsLine(b.rows.length), moreColsLine(b.head.length)].filter(Boolean);
   const row = (cells: Inline[][], key: number, head = false) => (
     <View key={key} style={{ flexDirection: 'row', borderBottomWidth: head ? 2 : 1, borderBottomColor: head ? t.border : t.line }}>
       {cells.map((c, i) => (
@@ -73,11 +73,11 @@ function TableView({ b, t }: { b: TableBlock; t: Theme }) {
     <View style={{ gap: 4 }}>
       <ScrollView horizontal onLayout={e => setAvailable(e.nativeEvent.layout.width)}>
         <View>
-          {row(b.head, -1, true)}
+          {row(shownCols(b.head), -1, true)}
           {shownRows(b).map((r, n) => row(r, n))}
         </View>
       </ScrollView>
-      {!!more && <Text style={{ fontSize: 13, color: t.muted }}>{more}</Text>}
+      {more.map(line => <Text key={line} style={{ fontSize: 13, color: t.muted }}>{line}</Text>)}
     </View>
   );
 }
