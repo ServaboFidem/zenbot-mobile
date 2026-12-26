@@ -39,6 +39,7 @@ export interface Exchange {
 export interface Conversation {
   id: string;
   owner: string;
+  title?: string;
   exchanges: Exchange[];
 }
 
@@ -56,8 +57,8 @@ export interface Live {
   text: string;
   /** The step being written, token by token; empty once its turn arrives. */
   stream: string;
-  /** Why the session is paused, while it is. */
-  paused: { reason: string; halted: boolean } | null;
+  /** Why the session is paused, while it is. `halted` is null until the list says. */
+  paused: { reason: string; halted: boolean | null } | null;
   /** The approval this session waits on, while it waits. */
   approvalId: string | null;
   approvalTitle: string;
@@ -100,7 +101,7 @@ export function fold(live: Live, e: LedgerEvent): Live {
     case 'pause': {
       // the event does not say whether the supervisor halted it: keep what the list said of this same pause
       const reason = String(d.reason ?? '');
-      return { ...live, stream: '', paused: { reason, halted: live.paused?.reason === reason && live.paused.halted } };
+      return { ...live, stream: '', paused: { reason, halted: live.paused?.reason === reason ? live.paused.halted : null } };
     }
     case 'resume':
       return { ...live, paused: null };

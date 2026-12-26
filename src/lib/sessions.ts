@@ -23,6 +23,8 @@ export interface SessionBrief {
 export interface Running {
   sessionId: string;
   botId: string;
+  /** Empty while the computer has not said which. */
+  conversationId: string;
   text: string;
   live: Live;
   startedAt: number;
@@ -51,14 +53,15 @@ export function fromSession(s: SessionBrief, now: number): Running {
   return {
     sessionId: s.id,
     botId: ownerOf(s),
+    conversationId: s.conversation_id ?? '',
     text: s.task,
     live: s.state === 'paused' ? { ...live, paused: pauseOf(s) } : live,
     startedAt: Number.isNaN(created) ? now : created,
   };
 }
 
-export function started(sessionId: string, botId: string, text: string, now: number): Running {
-  return { sessionId, botId, text, live: emptyLive(), startedAt: now };
+export function started(sessionId: string, botId: string, conversationId: string, text: string, now: number): Running {
+  return { sessionId, botId, conversationId, text, live: emptyLive(), startedAt: now };
 }
 
 export function begin(map: RunMap, r: Running): RunMap {
@@ -78,15 +81,18 @@ export const waitsAnew = (map: RunMap, sessionId: string, events: LedgerEvent[])
   !!map[sessionId]?.live.approvalId && events.some(e => e.kind === 'approval_request');
 
 /** The list settles whether a followed session is paused, both ways: a pause's event does not say whether the
- *  supervisor halted it. Setting a pause drops the half-written words, as the event does. A session the list does not
- *  name is left alone. */
+ *  supervisor halted it. Setting a pause drops the half-written words, as the event does. It also places a session
+ *  whose conversation was not known. A session the list does not name is left alone. */
 export function settle(map: RunMap, sessions: SessionBrief[]): RunMap {
   return sessions.reduce((next, s) => {
     const r = next[s.id];
     if (!r) return next;
     const paused = s.state === 'paused' ? pauseOf(s) : null;
-    if (r.live.paused?.reason === paused?.reason && r.live.paused?.halted === paused?.halted) return next;
-    return withLive(next, r, { ...r.live, paused, stream: paused ? '' : r.live.stream });
+    const same = r.live.paused?.reason === paused?.reason && r.live.paused?.halted === paused?.halted;
+    const conversationId = r.conversationId || s.conversation_id || '';
+    if (same && conversationId === r.conversationId) return next;
+    const live = same ? r.live : { ...r.live, paused, stream: paused ? '' : r.live.stream };
+    return { ...next, [r.sessionId]: { ...r, conversationId, live } };
   }, map);
 }
 
@@ -146,8 +152,26 @@ export function runningFor(map: RunMap, botId: string): Running | null {
   return newestFirst(map).find(r => r.botId === botId) ?? null;
 }
 
+/** The newest followed session of a bot in a conversation. One whose conversation is not known yet counts; with no
+ *  conversation given, every one of the bot's does. */
+export function runningIn(map: RunMap, botId: string, conversationId: string | null): Running | null {
+  return newestFirst(map).find(r => r.botId === botId && (!conversationId || !r.conversationId || r.conversationId === conversationId)) ?? null;
+}
+
+/** A bot's followed sessions known to be in another conversation, newest first. */
+export function elsewhere(map: RunMap, botId: string, conversationId: string | null): Running[] {
+  if (!conversationId) return [];
+  return newestFirst(map).filter(r => r.botId === botId && !!r.conversationId && r.conversationId !== conversationId);
+}
+
+/** What the newest followed session known to be in this conversation is doing, in `statusOf`'s words; '' when none. */
+export function conversationStatus(map: RunMap, botId: string, conversationId: string): string {
+  const r = newestFirst(map).find(x => x.botId === botId && x.conversationId === conversationId);
+  return r ? statusOf(r.live) : '';
+}
+
 export function pauseActions(live: Live): { key: PauseAction; label: string; primary: boolean }[] {
-  if (!live.paused) return [];
+  if (!live.paused || live.paused.halted === null) return [];
   return live.paused.halted
     ? [{ key: 'resume', label: 'Keep trying', primary: false }, { key: 'wrapUp', label: 'Give me your best answer', primary: true }]
     : [{ key: 'retry', label: 'Try again', primary: true }, { key: 'stop', label: 'Stop', primary: false }];
@@ -169,6 +193,11 @@ export interface Refusal { botId: string; newest: string; line: string }
 export const refusalLine = (r: Refusal, botId: string, newest: string | null) =>
   (r.botId === botId && (!newest || newest === r.newest) ? r.line : '');
 
+/** Why an action on a session was refused. */
+export interface SessionRefusal { sessionId: string; line: string }
+
+export const refusalFor = (r: SessionRefusal | null, sessionId: string) => (r?.sessionId === sessionId ? r.line : '');
+
 const WAITING = 'Waiting on your approval';
 const PAUSED = 'Paused';
 
@@ -176,13 +205,13 @@ const PAUSED = 'Paused';
 export const statusOf = (live: Live) => (live.approvalId ? WAITING : live.paused ? PAUSED : 'Replying…');
 
 /** The one line over the tabs while anything runs, and the chat a tap on it opens. */
-export function strip(map: RunMap, nameOf: (botId: string) => string): { line: string; botId: string } | null {
+export function strip(map: RunMap, nameOf: (botId: string) => string): { line: string; botId: string; conversationId: string } | null {
   const all = newestFirst(map);
   if (!all.length) return null;
   const waiting = all.find(r => r.live.approvalId);
-  const { botId } = waiting ?? all.find(r => r.live.paused) ?? all[0];
-  if (waiting) return { line: WAITING, botId };
-  if (all.every(r => r.live.paused)) return { line: PAUSED, botId };
+  const { botId, conversationId } = waiting ?? all.find(r => r.live.paused) ?? all[0];
+  if (waiting) return { line: WAITING, botId, conversationId };
+  if (all.every(r => r.live.paused)) return { line: PAUSED, botId, conversationId };
   const bots = new Set(all.map(r => r.botId)).size;
-  return { line: bots === 1 ? `${nameOf(botId)} is replying` : `${bots} bots are working`, botId };
+  return { line: bots === 1 ? `${nameOf(botId)} is replying` : `${bots} bots are working`, botId, conversationId };
 }

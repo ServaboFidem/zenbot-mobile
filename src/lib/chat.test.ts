@@ -68,14 +68,22 @@ describe('streamed text', () => {
 describe('pauses', () => {
   it('records a pause until it is resumed', () => {
     let live = fold(emptyLive(), { id: '1', kind: 'pause', data: { reason: 'ProviderError: down' } });
-    expect(live.paused).toEqual({ reason: 'ProviderError: down', halted: false });
+    expect(live.paused).toEqual({ reason: 'ProviderError: down', halted: null });
     live = fold(live, { id: '2', kind: 'resume', data: { reason: 'user' } });
     expect(live.paused).toBeNull();
   });
   it('keeps what the list said of a pause when its event arrives after', () => {
     const halted = { ...emptyLive(), paused: { reason: 'Going in circles.', halted: true } };
     expect(fold(halted, { id: '1', kind: 'pause', data: { reason: 'Going in circles.' } }).paused).toEqual({ reason: 'Going in circles.', halted: true });
-    expect(fold(halted, { id: '2', kind: 'pause', data: { reason: 'ProviderError: down' } }).paused).toEqual({ reason: 'ProviderError: down', halted: false });
+    expect(fold(halted, { id: '2', kind: 'pause', data: { reason: 'ProviderError: down' } }).paused).toEqual({ reason: 'ProviderError: down', halted: null });
+  });
+  it('does not know whether a new pause is a halt', () => {
+    expect(fold(emptyLive(), { kind: 'pause', data: { reason: 'r' } }).paused).toEqual({ reason: 'r', halted: null });
+  });
+  it('keeps what the list said when the same pause is replayed', () => {
+    const known = { ...emptyLive(), paused: { reason: 'r', halted: true } };
+    expect(fold(known, { kind: 'pause', data: { reason: 'r' } }).paused).toEqual({ reason: 'r', halted: true });
+    expect(fold(known, { kind: 'pause', data: { reason: 'other' } }).paused).toEqual({ reason: 'other', halted: null });
   });
 });
 

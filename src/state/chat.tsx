@@ -238,7 +238,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const startTask = useCallback(async (botId: string, task: string, extra: Record<string, unknown> = {}) => {
     const r = await load(c => c.request<{ session_id: string }>('POST', `/bots/${encodeURIComponent(botId)}/tasks`, { task, ...extra }));
     sentHere.current.add(r.session_id);
-    follow(started(r.session_id, botId, task, Date.now()));
+    follow(started(r.session_id, botId, '', task, Date.now()));
     open(botId).catch(() => {}); // shows the user's message, pending, at once
   }, [load, follow, open]);
 
