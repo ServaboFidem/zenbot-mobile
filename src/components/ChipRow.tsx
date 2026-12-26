@@ -23,11 +23,11 @@ function FileChip({ chip, onRemove }: { chip: Chip; onRemove: () => void }) {
   const refused = chip.state === 'refused';
   // a refused picture may be one that cannot be drawn, so it says which file it was in words
   const thumbnail = chip.picture && !refused;
-  const state = chip.state === 'refused' ? chip.error : uploading ? 'uploading' : sizeLabel(chip.size);
+  const note = chip.state === 'refused' ? chip.error : sizeLabel(chip.size); // the line under a document's name
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, borderRadius: 8, borderWidth: 1,
       borderColor: refused ? t.dangerText : t.line, backgroundColor: t.surface }}>
-      <View accessible accessibilityLabel={`${chip.name}, ${state}`}
+      <View accessible accessibilityLabel={`${chip.name}, ${uploading ? 'uploading' : note}`}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: thumbnail ? 0 : 12 }}>
         {thumbnail ? (
           <View style={{ width: 56, height: 56, borderRadius: 8, overflow: 'hidden', backgroundColor: t.surfaceSubtle }}>
@@ -45,7 +45,7 @@ function FileChip({ chip, onRemove }: { chip: Chip; onRemove: () => void }) {
             <View style={{ maxWidth: refused ? 240 : 160, paddingVertical: 6 }}>
               <T style={{ fontSize: 13 }} numberOfLines={1}>{chip.name}</T>
               <T muted style={[{ fontSize: 12 }, refused && { color: t.dangerText }]}>
-                {chip.state === 'refused' ? chip.error : sizeLabel(chip.size)}
+                {note}
               </T>
             </View>
           </>

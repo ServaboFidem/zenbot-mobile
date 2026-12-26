@@ -117,14 +117,15 @@ export default function Thread() {
   const submit = async () => {
     beforeSend();
     const files = take();
+    const sent = draft;
     let taken = false;
     try {
-      await send(botId, draft, {
+      await send(botId, sent, {
         newTopic: zen && newTopic, uploads: files.ids, fileNames: files.names, still: files.still,
         // only here: `send` also resolves when nothing was sent, and then the draft and the files stay
         onTaken: () => {
           taken = true;
-          setDraft('');
+          setDraft(d => (d === sent ? '' : d)); // what was typed while it was on its way stays
           setNewTopic(false);
           files.done(true);
         },
@@ -140,9 +141,11 @@ export default function Thread() {
    *  under it stay. */
   const sendApart = async (text: string, opts: SendOptions) => {
     beforeSend();
+    // New topic is about the next message written: a form's answer takes it, one sent again does not
+    const answer = !!opts.answersTo;
     try {
-      await send(botId, text, { newTopic: zen && newTopic, ...opts });
-      setNewTopic(false);
+      await send(botId, text, { newTopic: answer && zen && newTopic, ...opts });
+      if (answer) setNewTopic(false);
     } catch {
       // the error line shows under the thread
     }

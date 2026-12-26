@@ -62,7 +62,7 @@ export function ChoiceSheet({ visible, title, choices, oneLine, onCancel }: {
                 disabled={c.disabled} onPress={c.onPress}
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 8,
                   borderTopWidth: i ? 1 : 0, borderTopColor: t.line, opacity: c.disabled ? 0.45 : pressed ? 0.7 : 1 })}>
-                {c.icon && <Icon name={c.icon} color={t.ink} />}
+                {c.icon && <Icon name={c.icon} color={c.danger ? t.dangerText : t.ink} />}
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text numberOfLines={oneLine ? 1 : undefined} style={{ fontSize: 16, color: c.danger ? t.dangerText : t.ink, fontWeight: c.current ? '600' : '400' }}>{c.label}</Text>
                   {!!c.note && <Text numberOfLines={oneLine ? 1 : undefined} style={{ fontSize: 13, color: t.muted }}>{c.note}</Text>}
