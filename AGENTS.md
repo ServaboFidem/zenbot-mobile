@@ -22,15 +22,26 @@ contract this app is built against. The design the app follows is the Claude Des
   directly. A reply shows as it is written, with its tool steps and the approval it waits on. Every running one-to-one
   task is followed, several at once, including one started on the computer: it is found by reading `/sessions` when a
   thread, Chat or Home comes into view (and every 30 s on Home), when the app returns to the foreground, when a task
-  pauses or resumes, and every 10 s on a thread; its bot's conversation is then read again, so the thread shows it in
-  its place. Two tasks running in one chat each show live, and Stop acts on the newest. Room turns, routine runs and the tasks of studio and closed bots are
-  not followed. A paused task shows a card with the reason: Try again and Stop, or, when the supervisor halted it,
-  Keep trying and Give me your best answer. A refused button (the card's, or Stop) says why under the thread, and the
-  line stays when the card goes. The thread keeps to the end of a streaming reply until the reader scrolls up, and
-  again once they are back near the end. A finished exchange says how it ended (Cut short with "Why this stopped",
-  Stopped, Interrupted, This task failed, with Retry when the newest one was stopped, interrupted or failed), says when earlier turns
-  could not be summarised, and marks a set-aside one. While anything runs, a strip over the tabs says what (waiting on
-  your approval, paused, "<bot> is replying" or how many bots are working) and opens that chat.
+  pauses or resumes, and every 10 s on a thread; when a new one is found, the computer's current conversation for its
+  bot is read again, so a thread on that bot shows that one. Two tasks running in one conversation each show live, and
+  Stop acts on the newest in the conversation shown. Room turns, routine runs and the tasks of studio and closed bots
+  are not followed. A paused task shows a card with the reason: Try again and Stop, or, when the supervisor halted it,
+  Keep trying and Give me your best answer. The card has no buttons until the sessions list says which. A refused
+  button (the card's, or Stop) says why under the exchange it was about, and the line stays when the card goes. The
+  thread keeps to the end of a streaming reply until the reader scrolls up, and again once they are back near the end.
+  A finished exchange says how it ended (Cut short with "Why this stopped", Stopped, Interrupted, This task failed,
+  with Retry when the newest one was stopped, interrupted or failed), says when earlier turns could not be summarised,
+  and marks a set-aside one. While anything runs, a strip over the tabs says what (waiting on your approval, paused,
+  "<bot> is replying" or how many bots are working) and opens that chat at that conversation, as a running session on
+  Home does.
+- **Conversations.** A thread's Conversations button starts a new conversation or goes back to an earlier one. The
+  sheet lists the bot's conversations, each with its title, how many messages it has, when it was last used and what
+  is running in it; New is off while the shown one has nothing in it. Picking one makes it current on the computer
+  too. A send from the phone makes the conversation on screen current again if the computer had moved on. A reply
+  shows in its own conversation, and a dot on the button says the bot is working in another. A switch that fails says
+  "That conversation could not be opened." and reads the computer's current conversation again, so the thread may show
+  that one under the line. The Chat tab lists up to ten of the newest conversations across bots (Recent); a row opens
+  that bot at that conversation.
 
 - **Events.** The computer's calendar, as an Agenda (days with events, from today) and a Day view (a time grid). Open
   an event for its detail; Edit and Delete work only when the computer can be reached and the harness says the event
@@ -78,8 +89,8 @@ contract this app is built against. The design the app follows is the Claude Des
   and About you, with search and Forget after a confirmation. Each fact says where it came from in words, never its
   source id, page address or path.
 - **Speech.** The phone makes speech itself with Phonon (`gradium-ai/xn-ptts`), in the Easton voice: chat replies
-  (a speaker button in a chat's header; only replies to messages sent from this phone, while that chat is on screen, in
-  the Narrator's words from `POST /speech/narrate`, else the phone's own plain text), new approvals ("<bot> <what it
+  (a speaker button in a chat's header; only replies to messages sent from this phone, while that chat is on screen and
+  showing that conversation, in the Narrator's words from `POST /speech/narrate`, else the phone's own plain text), new approvals ("<bot> <what it
   wants>", never the command; not on silent), and the morning briefing (Home's card with Play and Stop, and once a day
   on opening the app after that morning's time on the computer's clock and before noon, unless Sonos already played
   it or the phone is on silent or Do Not Disturb). Settings › Voice downloads the voice (about 65 MB) from the
@@ -101,7 +112,7 @@ contract this app is built against. The design the app follows is the Claude Des
   all or of one kind, read only. About: this app's version, the computer's address, whether it is ready and what it
   runs (`GET /health`), and the licence.
 
-Not built yet: a room's step-by-step activity, replying to one post, renaming a room, the taste map, digest history and on-request picks, the Sonos morning-routine shortcut, run history (a card shows the last run only), the Settings panels about the computer itself (models, MCP servers, programs, folders, tracing, connected apps), SkillTuner's GitHub repositories and a suggestion's full text, giving a skill to a bot outside an Approve, recording or removing a skill, connecting Google and sending events to it, the computer's own version, the dreaming model and the briefing's start-at-sign-in, the design studio (the phone says to open them on
+Not built yet: renaming, deleting and searching conversations (the computer has no routes for them), a room's step-by-step activity, replying to one post, renaming a room, the taste map, digest history and on-request picks, the Sonos morning-routine shortcut, run history (a card shows the last run only), the Settings panels about the computer itself (models, MCP servers, programs, folders, tracing, connected apps), SkillTuner's GitHub repositories and a suggestion's full text, giving a skill to a bot outside an Approve, recording or removing a skill, connecting Google and sending events to it, the computer's own version, the dreaming model and the briefing's start-at-sign-in, the design studio (the phone says to open them on
 the computer), attaching files, push notifications, iOS.
 
 ## Commands
@@ -152,8 +163,8 @@ Run typecheck, lint and tests before calling any change done.
 | `src/app/event/` | `[id].tsx` the event's detail (Edit, Delete after a confirm); `edit.tsx` the editor for a new or existing event or a held one. |
 | `src/state/speech.tsx` | `SpeechProvider`, `useSpeech`: one `Speaker` (`src/lib/speaker.ts`) fed the app's state (the approvals, the bots' names, the screen shown, the app going to the background), the voice's download and removal, the speech switches, `say`, `stop`, `playBriefing`, `setViewingBot`. Inside `ChatProvider`, which tells it when a followed reply has ended and whether its message was sent from this phone (`onReplyFinished`). |
 | `modules/phonon/` | A local Expo module (Android only): `PhononModule.kt` (load, speak through an `AudioTrack`, stop, `quiet`, `sha256`; one thread owns every Phonon call), `Cpu.kt` (the dotprod and fp16 check, `CpuTest`), `PhononTTS.kt` (xn-ptts's JNA wrapper), the prebuilt `libptts_ffi.so` for arm64-v8a and x86_64 in `jniLibs/` (built by `scripts/build-phonon.sh`; commit, flags and hashes in `PHONON.md`), and `index.ts`, which elsewhere (iOS, jest) answers not available. |
-| `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, each bot's current conversation, every reply being made (`running`, one `expo/fetch` stream a session), `syncSessions`, `send`, `stop`, `resume`, `retry`, `wrapUp`. It lives above the screens so replies keep being followed when a thread is left. |
-| `src/lib/` | Pure modules, each with a test where it has logic: `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply, an exchange's outcome notes), `sessions.ts` (which sessions are followed, what a stream's end means, a pause's buttons and why one was refused, a session's status word, the working strip's line), `batch.ts` (gathering stream tokens between redraws), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice); discovery's: `discover.ts` (the times sent when a listing is added, how a listing's time and place read, the link rule, the FindLocal credit, watching a scout run, filtering the pool; a port of the desktop's `src/gui/events/discover.js` and `all-events.js`); `phones.ts` (the paired phones and the reach line, their dates), `knowledge.ts` (facts: grouping, search, where each came from), `briefings.ts` (the briefing's status, schedule words, the computer's checks and the one-time-a-day line editing; in part a port of the desktop's `briefings.js`), `notices.ts` (the text reminders' and morning digest's lines), `speakerSettings.ts` (Sonos and Wi-Fi speaker settings), `dream.ts` (dreaming's status and rules), `skillsPanel.ts` (SkillTuner's lines and the attach rules after an Approve, a port in part of the desktop's `skilltuner.js`), `calendarPanel.ts` (the Google calendars brought in), `ledger.ts` (the entries and their one-line data), `about.ts` (the `/health` lines), `music.ts` (the digest's cards, the Listen link, the want notes), `sonos.ts` (speakers into groups, the Favorites search, the volume step under the limit; in part a port of the desktop's `sonos-panel.js`), `rooms.ts` (reading a room, the floor line, member picks and their checks, the computer's refusals in the phone's words, adding a mention), `routines.ts` (the schedule in words, the card lines, the editor's checks and body, a bot's skills; in part a port of the desktop's `routine-schedule.js`); speech's: `speech.ts` (a reply as words to say, approval lines, the queue, when the briefing is due), `speaker.ts` (the `Speaker`: what is said, in what order, and when), `speechPrefs.ts` (the switches and the date the briefing last played on its own, per computer, outside the cache's prefix), `voice.ts` (the four pinned files, their download from the computer and checks), `fileDownload.ts` (expo-file-system: downloads and file operations). |
+| `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, the conversation shown for each bot (`conversations`), each bot's list of them (`lists`), the newest across bots (`recent`, read by `loadRecent`), `open`, `switchTo`, `openChat`, `isSwitching`, every reply being made (`running`, one `expo/fetch` stream a session), `syncSessions`, `send`, `stop`, `resume`, `retry`, `wrapUp`, and each bot's error and notice lines (`errorFor`, `noticeFor`). It lives above the screens so replies keep being followed when a thread is left. |
+| `src/lib/` | Pure modules, each with a test where it has logic: `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply, an exchange's outcome notes), `sessions.ts` (which sessions are followed and which belong to the conversation shown, what a stream's end means, a pause's buttons and why one was refused, a session's status word, the working strip's line), `conversations.ts` (what a conversation is called, the rows of the Conversations sheet and of Recent, when the shown one must be made current before a send, the chat a running session opens), `batch.ts` (gathering stream tokens between redraws), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice); discovery's: `discover.ts` (the times sent when a listing is added, how a listing's time and place read, the link rule, the FindLocal credit, watching a scout run, filtering the pool; a port of the desktop's `src/gui/events/discover.js` and `all-events.js`); `phones.ts` (the paired phones and the reach line, their dates), `knowledge.ts` (facts: grouping, search, where each came from), `briefings.ts` (the briefing's status, schedule words, the computer's checks and the one-time-a-day line editing; in part a port of the desktop's `briefings.js`), `notices.ts` (the text reminders' and morning digest's lines), `speakerSettings.ts` (Sonos and Wi-Fi speaker settings), `dream.ts` (dreaming's status and rules), `skillsPanel.ts` (SkillTuner's lines and the attach rules after an Approve, a port in part of the desktop's `skilltuner.js`), `calendarPanel.ts` (the Google calendars brought in), `ledger.ts` (the entries and their one-line data), `about.ts` (the `/health` lines), `music.ts` (the digest's cards, the Listen link, the want notes), `sonos.ts` (speakers into groups, the Favorites search, the volume step under the limit; in part a port of the desktop's `sonos-panel.js`), `rooms.ts` (reading a room, the floor line, member picks and their checks, the computer's refusals in the phone's words, adding a mention), `routines.ts` (the schedule in words, the card lines, the editor's checks and body, a bot's skills; in part a port of the desktop's `routine-schedule.js`); speech's: `speech.ts` (a reply as words to say, approval lines, the queue, when the briefing is due), `speaker.ts` (the `Speaker`: what is said, in what order, and when), `speechPrefs.ts` (the switches and the date the briefing last played on its own, per computer, outside the cache's prefix), `voice.ts` (the four pinned files, their download from the computer and checks), `fileDownload.ts` (expo-file-system: downloads and file operations). |
 | `src/components/` | `ui.tsx` (the building blocks: `T`, `Screen`, `Card`, `Button`, `BackHeader`...), `overlays.tsx`, `HoldToApprove.tsx`, `Markdown.tsx`, `QuestionFormCard.tsx`, `Icon.tsx`, `names.ts`, `DayView.tsx` (the Day grid), `Sheet.tsx` (`ConfirmSheet`, the bottom confirm for delete, discard, back and "Did you sign up?"; `ChoiceSheet`, a bottom list of choices), `AttachmentView.tsx` (a reply's attachment: a picture through the harness, else a card; chat and rooms), `ForYou.tsx` and `AllEvents.tsx` (the two discovery tabs), `MusicWeek.tsx` and `SonosPanel.tsx` (Music's tabs); `Underline` in `ui.tsx` is the tab strip Events and Music share. |
 | `scripts/build-icons.mjs` | Writes `src/lib/icon-paths.ts` from `@fluentui/svg-icons` (a dev dependency; the output is committed). |
 | `assets/images/` | Icons, splash, the ensō. The app icon is the ZenBot logo (`src/assets/zenbot-logo.png` in the parent repo) on white: `icon.png` at 84% of the square, `android-icon-foreground.png` at 48% so a round launcher mask keeps the whole logo; no monochrome (themed) icon yet. |
@@ -178,7 +189,8 @@ Imports use the `@/` alias for `src/`.
   else. The pairing link's `host` carries that port, and the stored host and every request base keep it.
 - Routes the app uses: `/phones/pair`, `/health`, `/warmup`, `/approvals`, `/approvals/{id}/decide {approved}`,
   `/orchestrate {text, new_topic}`, `/bots`, `/bots/{id}/tasks {task, conversation_id?, answers_to?}`,
-  `/bots/{id}/conversations`, `/conversations/{id}`, `/sessions`, `/sessions/{id}`, `/sessions/{id}/stop`,
+  `/bots/{id}/conversations` (GET, POST), `/bots/{id}/conversations/{c}/current`, `/conversations?limit=10`,
+  `/conversations/{id}`, `/sessions`, `/sessions/{id}`, `/sessions/{id}/stop`,
   `/sessions/{id}/resume`, `/sessions/{id}/retry`, `/sessions/{id}/wrap-up`, `/sessions/{id}/events`, `/morning/agenda`, `/morning/forecast`, `/calendar/events?start=&end=` (GET), `/calendar/events` (POST) and `/calendar/events/{id}` (PUT, DELETE), `/calendar/calendars`, `/calendar/status`, `/calendar/sync`, `/conversations/{c}/attachments/{a}?w=960`, `/discover/status`, `/discover/digests?limit=5`, `/discover/run`, `/discover/cards/{id}/add {start, end}`, `/discover/cards/{id}/dismiss`, `/discover/images/{card}`, `/discover/events`, `/discover/events/{id}`, `/discover/events/{id}/image`, `/discover/events/{id}/add {start, end}`, `/discover/refresh`, `/phones` (GET), `/phones/{id}` (DELETE), `/phones/revoke-all`, `/tailscale/status`, `/memory?namespace=shared` (GET), `/memory/{id}` (DELETE), `/routines` (GET, POST), `/routines/{id}` (PUT, DELETE), `/routines/{id}/run`, `/routines/store`, `/skills`, `/music/status`, `/music/digests?limit=20`, `/music/digests/{id}/read`, `/music/cards/{id}/reaction` (PUT), `/music/cards/{id}/want` (POST, DELETE), `/music/covers/{id}`, `/sonos/rooms`, `/sonos/favorites`, `/sonos/play`, `/sonos/control`, `/sonos/volume`, `/sonos/status`, `/sonos/settings` (PUT), `/sonos/discover`, `/speakers/status`, `/speakers/settings` (PUT), `/speakers/default` (PUT), `/speakers/look`, `/briefings` (GET), `/briefings/morning` (PUT, DELETE), `/briefings/morning/play`, `/telnyx/status`, `/telnyx/test`, `/morning/settings` (GET), `/dream/status`, `/dream/settings` (PUT), `/dream/run`, `/dream/facts`, `/skills`, `/skilltuner/status`, `/skilltuner/settings` (PUT), `/skilltuner/suggestions`, `/skilltuner/suggestions/{id}/approve`, `/skilltuner/suggestions/{id}/reject`, `/fits/{id}/confirm`, `/fits/{id}/deny`, `/bots/{id}` (PATCH, only `skills`), `/calendar/calendars/{id}` (PUT, only `selected`), `/ledger?n=&kind=`, `/rooms` (GET, POST `{name, members}`), `/rooms/{id}` (DELETE), `/rooms/{id}/turn`, `/rooms/{id}/posts {text, reply_to, author}`, `/rooms/{id}/members` (PUT), `/rooms/{id}/archived` (PUT), `/rooms/{id}/conversations` (POST), `/rooms/{id}/conversations/{c}/current`, `/rooms/{id}/attachments/{a}?w=960`, `/speech/narrate {text}`, `/speech/phone/status`, `/speech/phone/download`, `/speech/phone/files/{name}` (a download, through `Client.download`), `/briefings/morning/text`.
 - `/orchestrate` answers an outcome: `task` (the phone itself posts the task to ZenBot's `/bots/{id}/tasks` and follows
   the session that answers; the outcome carries no session), `room` (open that room; with no `room_id`, say it went to a
@@ -207,6 +219,9 @@ Imports use the `@/` alias for `src/`.
   `http` or `https` (`openable`). Pictures load only from the harness's attachment route with the bearer. Don't add a
   WebView or an HTML renderer for replies.
 - **Words streamed before a pause, a retry or a dropped connection are never kept as part of the reply: they are dropped when the task pauses or the stream opens again.**
+- **Conversations follow the computer.** The thread shows a bot's current conversation; the owner's pick is made
+  current there before it is shown; a task sent from a thread carries the shown conversation's id; a title is plain
+  text.
 - **Question forms** are parsed by `parseQuestionForm`, which returns only known keys and never throws. It is ported
   from the desktop's `src/gui/question-form.js`; keep the answer message the same as the desktop's.
 - **Approvals:** never shorten the command or path the harness sent (it wraps); Reject is one tap; Approve is the
@@ -350,9 +365,8 @@ against a real harness. Still to be seen:
 
 1. A reply's words appear as they are written, and the finished reply reads the same as on the desktop.
 2. Message a second bot while the first replies: both finish, and the strip says "2 bots are working".
-3. Start a task on the desktop: within 10 s its chat on the phone shows it live, and Stop stops it. The same in a new
-   conversation started on the desktop while the thread is open: the thread moves to that conversation.
-4. A task waiting on approval: the strip says so and opens that thread.
+3. Start a task on the desktop: within 10 s its chat on the phone shows it live, and Stop stops it.
+4. A task waiting on approval: the strip says so and opens that thread at its conversation.
 5. Cut the model off mid-reply (stop the local model server, or pull the computer's network): the paused card with
    Try again and Stop; Try again while it is still down shows the "Still can't reach the model" line.
 6. A halted task (a bot going in circles), if one can be provoked: Keep trying and Give me your best answer.
@@ -362,7 +376,26 @@ against a real harness. Still to be seen:
 10. A routine's run and a room's turn do not show in any one-to-one thread.
 11. Read replies aloud still speaks only for a message sent from the phone.
 12. Scroll up during a streamed reply: the thread stays where it was put. Scroll back down: it follows the end again.
-13. Two tasks running in one chat: both show live, and a pause or approval on the older one can be answered.
+13. Two tasks running in one conversation: both show live, and a pause or approval on the older one can be answered.
+
+Conversations (2026-12-25): the rules in `src/lib` have run in unit tests; none of it has been seen on a phone or
+against a real harness. Still to be seen:
+
+1. New conversation from a thread, a message sent in it, and the desktop showing the same conversation.
+2. Going back to an older conversation and sending in it; the desktop following.
+3. New is off on a conversation with nothing in it.
+4. A reply running in one conversation while another is shown: the dot, the sheet's row, and the strip opening the
+   right one.
+5. A task started on the desktop in a new conversation: the open thread moves to it.
+6. The desktop moved to another conversation, then a message sent from the phone: it lands in the one on screen and
+   the desktop comes back to it.
+7. A Recent row opens the right bot at the right conversation.
+8. A switch while the computer cannot be reached, before the phone has noticed: the old conversation stays, with the
+   line saying it could not be opened.
+9. A paused task shows its reason with no buttons for a moment, then the right pair.
+10. A refused button's line stays under its exchange after a newer task of the same bot ends.
+11. "Lost touch" shows only in the chat of the bot it is about.
+12. Read replies aloud stays silent for a reply in a conversation that is not on screen.
 
 The harness's Tailscale side has not been seen to fail on a real phone. The signed-out screen has run only in its
 unit tests. `react-native-reanimated`, `react-native-worklets` and
