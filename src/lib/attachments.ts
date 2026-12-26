@@ -34,11 +34,29 @@ export function cacheName(name: string, fallback: string): string {
   return safe.slice(0, NAME_MAX - end.length) + end;
 }
 
-/** The `n`th name for a file whose own is taken: `a.pdf` gives `a (2).pdf`. */
+/** The `n`th name for a file whose own name is taken: `a.pdf` gives `a (2).pdf`. */
 export function nextName(name: string, n: number): string {
   // a leading dot starts a name, not a suffix
   const end = /(?<=.)\.[^.]*$/.exec(name)?.[0] ?? '';
   return `${name.slice(0, name.length - end.length)} (${n})${end}`;
+}
+
+// a Map, because a name such as 'a.constructor' would find an inherited key in an object
+const MIME_TYPES = new Map([
+  ['pdf', 'application/pdf'], ['txt', 'text/plain'], ['text', 'text/plain'], ['md', 'text/markdown'],
+  ['markdown', 'text/markdown'], ['csv', 'text/csv'], ['json', 'application/json'],
+  ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  ['pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  ['epub', 'application/epub+zip'], ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'],
+  ['webp', 'image/webp'], ['gif', 'image/gif'], ['zip', 'application/zip'], ['mp3', 'audio/mpeg'],
+  ['mp4', 'video/mp4'], ['html', 'text/html'],
+]);
+
+/** The type a file is opened and shared as, by its suffix: Android's own guess from a path gives nothing for a
+ *  name with a space in it. */
+export function mimeFor(name: string): string {
+  return MIME_TYPES.get(/\.([^.]*)$/.exec(name)?.[1].toLowerCase() ?? '') ?? 'application/octet-stream';
 }
 
 /** The line for a failed download: GONE for a 404, CANT_GET otherwise. */

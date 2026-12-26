@@ -3,11 +3,11 @@
 // which test without a phone.
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { ImageManipulator, SaveFormat, type ImageRef } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 
-import { cacheName, nextName } from './attachments';
+import { cacheName, mimeFor, nextName } from './attachments';
 import { fitSize, JPEG_QUALITY, pickedKind, saveFormat, type Picked } from './chatFiles';
 import type { Client } from './http';
 
@@ -49,14 +49,23 @@ export async function prepare(f: Picked): Promise<{ data: string; cleanup(): voi
   if (pickedKind(f) !== 'convert') return { data: await new File(f.uri).base64(), cleanup: () => {} };
 
   const context = ImageManipulator.manipulate(f.uri);
-  let image = await context.renderAsync();
-  // the decoded picture's own size: the file picker gives none, and this one is already turned the right way up
-  const size = fitSize(image.width, image.height);
-  if (size) image = await context.resize(size).renderAsync();
-  const saved = await image.saveAsync({ format: saveFormat(f) === 'png' ? SaveFormat.PNG : SaveFormat.JPEG, compress: JPEG_QUALITY });
-  // decoded bitmaps are large, and the garbage collector does not see their size: let them go now
-  image.release();
-  context.release();
+  const images: ImageRef[] = [];
+  let saved;
+  try {
+    let image = await context.renderAsync();
+    images.push(image);
+    // the decoded picture's own size: the file picker gives none, and this one is already turned the right way up
+    const size = fitSize(image.width, image.height);
+    if (size) {
+      image = await context.resize(size).renderAsync();
+      images.push(image);
+    }
+    saved = await image.saveAsync({ format: saveFormat(f) === 'png' ? SaveFormat.PNG : SaveFormat.JPEG, compress: JPEG_QUALITY });
+  } finally {
+    // decoded bitmaps are large: let them go now, not whenever the garbage collector gets to them
+    for (const image of images) image.release();
+    context.release();
+  }
   const cleanup = () => discard(saved.uri);
   try {
     return { data: await new File(saved.uri).base64(), cleanup };
@@ -90,16 +99,18 @@ export async function fetchToCache(client: Client, path: string, name: string): 
 /** Hands the file to an app that opens it. false when no app can. */
 export async function openFile(uri: string): Promise<boolean> {
   const file = new File(uri);
-  if (!(await file.canPreview())) return false;
-  await file.preview();
+  const mimeType = mimeFor(file.name);
+  if (!(await file.canPreview({ mimeType }))) return false;
+  await file.preview({ mimeType });
   return true;
 }
 
 export async function shareFile(uri: string): Promise<void> {
-  await Sharing.shareAsync(uri);
+  await Sharing.shareAsync(uri, { mimeType: mimeFor(new File(uri).name) });
 }
 
 /** Lets the owner pick a folder and copies the file into it. false when they back out. */
+// A copy that fails part-way can leave a cut-off file in the owner's folder: the package gives no handle to remove it.
 export async function saveFile(uri: string): Promise<boolean> {
   let folder: Directory;
   try {

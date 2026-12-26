@@ -1,5 +1,5 @@
 import {
-  CANT_GET, CANT_SHOW, cacheName, downloadLine, fileTap, GETTING, GONE, largePath, nextName, NO_APP, SAVED, tapFor, thumbPath,
+  CANT_GET, CANT_SHOW, cacheName, downloadLine, fileTap, GETTING, GONE, largePath, mimeFor, nextName, NO_APP, SAVED, tapFor, thumbPath,
   uploadPath, viewerFor, viewerForUpload,
 } from './attachments';
 
@@ -54,4 +54,21 @@ test('nextName', () => {
   // a leading dot starts a name, not a suffix
   expect(nextName('.env', 2)).toBe('.env (2)');
   expect(nextName('a.tar.gz', 9)).toBe('a.tar (9).gz');
+});
+
+test('mimeFor', () => {
+  const types: Record<string, string> = {
+    'a.pdf': 'application/pdf', 'a.txt': 'text/plain', 'a.text': 'text/plain', 'a.md': 'text/markdown',
+    'a.markdown': 'text/markdown', 'a.csv': 'text/csv', 'a.json': 'application/json',
+    'a.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'a.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'a.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'a.epub': 'application/epub+zip', 'a.png': 'image/png', 'a.jpg': 'image/jpeg', 'a.jpeg': 'image/jpeg',
+    'a.webp': 'image/webp', 'a.gif': 'image/gif', 'a.zip': 'application/zip', 'a.mp3': 'audio/mpeg',
+    'a.mp4': 'video/mp4', 'a.html': 'text/html',
+  };
+  for (const [name, type] of Object.entries(types)) expect(mimeFor(name)).toBe(type);
+  // a space in the name is what Android's own guess from a path gives up on
+  expect(mimeFor('Q3 report.PDF')).toBe('application/pdf');
+  for (const name of ['a.xyz', 'pdf', 'a.constructor', '']) expect(mimeFor(name)).toBe('application/octet-stream');
 });
