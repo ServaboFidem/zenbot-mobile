@@ -28,6 +28,8 @@ export interface Running {
   text: string;
   live: Live;
   startedAt: number;
+  /** The names of the files sent with it: known only for a message sent from here, as the list does not give them. */
+  files?: string[];
 }
 
 export type RunMap = Record<string, Running>;
@@ -60,8 +62,8 @@ export function fromSession(s: SessionBrief, now: number): Running {
   };
 }
 
-export function started(sessionId: string, botId: string, conversationId: string, text: string, now: number): Running {
-  return { sessionId, botId, conversationId, text, live: emptyLive(), startedAt: now };
+export function started(sessionId: string, botId: string, conversationId: string, text: string, now: number, files?: string[]): Running {
+  return { sessionId, botId, conversationId, text, live: emptyLive(), startedAt: now, files };
 }
 
 export function begin(map: RunMap, r: Running): RunMap {

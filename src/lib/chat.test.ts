@@ -132,6 +132,8 @@ describe("a finished exchange's notes", () => {
     expect(['stopped', 'interrupted', 'failed'].map(o => canRetry(x({ outcome: o })))).toEqual([true, true, true]);
     expect(canRetry(x({ outcome: 'cut_short' }))).toBe(false);
     expect(canRetry(x({ outcome: 'failed', user: '' }))).toBe(false);
+    expect(canRetry(x({ outcome: 'failed', user: '', files: [] }))).toBe(false);
+    expect(canRetry(x({ outcome: 'failed', user: '', files: [{ id: 'f1', name: 'a.pdf', kind: 'document' }] }))).toBe(true);
   });
   it('keeps the notice in the words of the phone', () => {
     expect(OVERRUN_NOTICE).toBe("Earlier turns could not be summarised: the summary model's context is too small. Change the summary model on your computer.");

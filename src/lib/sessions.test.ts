@@ -11,6 +11,11 @@ const any = () => true;
 const none = new Set<string>();
 const runOf = (id: string, botId: string, conversationId: string, startedAt: number) => started(id, botId, conversationId, 'x', startedAt);
 
+it('remembers the names of the files sent with a message started here', () => {
+  expect(started('s', 'b', 'c', '', 1, ['a.pdf']).files).toEqual(['a.pdf']);
+  expect(started('s', 'b', 'c', 'x', 1).files).toBeUndefined();
+});
+
 describe('what to follow', () => {
   it('follows active one-to-one sessions it does not follow yet', () => {
     const map = begin({}, started('s1', 'researcher', 'c1', 'Find it', 1));

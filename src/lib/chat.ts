@@ -213,8 +213,8 @@ const LABELS: Record<string, string> = {
  *  in the phone's words. */
 export const outcomeLabel = (x: Exchange) => LABELS[x.outcome] ?? '';
 
-/** Retry sends the user's message again, when the task did not finish. */
-export const canRetry = (x: Exchange) => ['stopped', 'interrupted', 'failed'].includes(x.outcome) && !!x.user;
+/** Retry sends the user's message again, when the task did not finish. A message may be files with no words. */
+export const canRetry = (x: Exchange) => ['stopped', 'interrupted', 'failed'].includes(x.outcome) && (!!x.user || !!x.files?.length);
 
 const NEAR_END = 80;
 

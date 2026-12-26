@@ -1,0 +1,45 @@
+// What a tap on an attachment does, the routes and file names it uses, and the lines said when it fails.
+// Pure, so it tests without a phone.
+
+import type { AttachmentShape, FileRef } from './chat';
+
+export const GETTING = 'Getting the file…';
+export const CANT_GET = "Can't get the file. Try again.";
+export const GONE = 'The file is gone.';
+export const NO_APP = 'No app on this phone opens this kind of file.';
+export const SAVED = 'Saved to the folder you chose.';
+export const CANT_SHOW = "Can't show this picture.";
+
+export const uploadPath = (id: string) => `/uploads/${encodeURIComponent(id)}`;
+/** A bot's picture scaled down by the computer: for the thread, and for the viewer. */
+export const thumbPath = (src: string) => `${src}?w=960`;
+export const largePath = (src: string) => `${src}?w=2560`;
+
+export type Tap = 'view' | 'actions' | null;
+
+// pages and designs stay closed: they are bot-written HTML, which the phone does not render
+export const tapFor = (shape: AttachmentShape): Tap => (shape === 'picture' ? 'view' : shape === 'file' ? 'actions' : null);
+
+export const fileTap = (f: FileRef): Exclude<Tap, null> => (f.kind === 'image' ? 'view' : 'actions');
+
+const NAME_MAX = 120;
+
+/** A name safe for one file in the cache folder. */
+export function cacheName(name: string, fallback: string): string {
+  // with no separator left and no leading dot, it cannot step out of the folder
+  const safe = name.replace(/[^A-Za-z0-9._ -]/g, '_').replace(/^\.+/, '');
+  if (safe.length <= NAME_MAX) return safe || fallback;
+  // the suffix stays, as Android picks the app that opens a file by it
+  const end = /\.[^.]{1,10}$/.exec(safe)?.[0] ?? '';
+  return safe.slice(0, NAME_MAX - end.length) + end;
+}
+
+/** The line for a failed download: GONE for a 404, CANT_GET otherwise. */
+export const downloadLine = (status: number | null) => (status === 404 ? GONE : CANT_GET);
+
+/** What the picture viewer is opened with. `show` is what it displays; `original` is what Share and Save fetch. */
+export interface ViewerParams { show: string; original: string; name: string }
+
+export const viewerFor = (src: string, name: string): ViewerParams => ({ show: largePath(src), original: src, name });
+
+export const viewerForUpload = (f: FileRef): ViewerParams => ({ show: uploadPath(f.id), original: uploadPath(f.id), name: f.name });
