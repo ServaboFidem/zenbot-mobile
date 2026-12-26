@@ -8,6 +8,7 @@ export const CANT_GET = "Can't get the file. Try again.";
 export const GONE = 'The file is gone.';
 export const NO_APP = 'No app on this phone opens this kind of file.';
 export const SAVED = 'Saved to the folder you chose.';
+export const CANT_SAVE = "Can't save the file there. Try another folder.";
 export const CANT_SHOW = "Can't show this picture.";
 
 export const uploadPath = (id: string) => `/uploads/${encodeURIComponent(id)}`;
@@ -68,3 +69,17 @@ export interface ViewerParams { show: string; original: string; name: string }
 export const viewerFor = (src: string, name: string): ViewerParams => ({ show: largePath(src), original: src, name });
 
 export const viewerForUpload = (f: FileRef): ViewerParams => ({ show: uploadPath(f.id), original: uploadPath(f.id), name: f.name });
+
+/** The viewer's route. Each value is encoded here because `useLocalSearchParams` decodes a value the router has decoded
+ *  already: without it a name such as `a%20b.png`, or an encoded id, would come out changed. */
+export const viewerRoute = (p: ViewerParams) => ({
+  pathname: '/picture' as const,
+  params: { show: encodeURIComponent(p.show), original: encodeURIComponent(p.original), name: encodeURIComponent(p.name) },
+});
+
+const ID = "[\\w.!~*'()%-]+"; // what encodeURIComponent leaves
+const ATTACHMENT_PATH = new RegExp(`^/(?:uploads/${ID}|(?:conversations|rooms)/${ID}/attachments/${ID})(?:\\?w=\\d+)?$`);
+
+/** Whether the viewer may fetch `path`. Any app on the phone can open the viewer with a link of its own, and a path
+ *  such as `@other.host/x` after the computer's name would send the phone's credential to that host. */
+export const isAttachmentPath = (path: string) => ATTACHMENT_PATH.test(path);

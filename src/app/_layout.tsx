@@ -51,6 +51,7 @@ function Root() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="approval/[id]" />
           <Stack.Screen name="thread" />
+          <Stack.Screen name="picture" options={{ animation: 'fade', contentStyle: { backgroundColor: '#000' } }} />
           <Stack.Screen name="event/[id]" />
           <Stack.Screen name="event/edit" />
           <Stack.Screen name="discover/[id]" />

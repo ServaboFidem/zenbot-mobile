@@ -14,6 +14,7 @@ import { ChipRow } from '@/components/ChipRow';
 import { Markdown } from '@/components/Markdown';
 import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
+import { SentFiles } from '@/components/SentFiles';
 import { ChoiceSheet } from '@/components/Sheet';
 import { BotTile, Button, Enso, IconButton, T } from '@/components/ui';
 import {
@@ -197,6 +198,8 @@ export default function Thread() {
   const reachable = connection !== 'unreachable';
   const canPick = sending !== botId && !opening && reachable;
   const workingElsewhere = elsewhere(running, botId, convId).length > 0;
+  const imageHeaders = client?.headers() ?? {};
+  const imageUrl = (path: string) => client?.url(path) ?? '';
   const hold = holdLine(chips);
   const blind = blindLine(bot, chips);
   const canSend = (!!draft.trim() || sendable(chips).ids.length > 0) && !hold && !sending && !opening && reachable;
@@ -256,7 +259,7 @@ export default function Thread() {
             <ExchangeView key={`${x.session_id || 'x'}-${i}`} x={x} convId={conv?.id ?? ''} botName={name}
               live={running[x.session_id]?.live ?? null} refused={refusalFor(refusal, x.session_id)}
               last={i === exchanges.length - 1} busy={busy} answered={x.session_id ? answers.get(x.session_id) ?? null : null}
-              imageHeaders={client?.headers() ?? {}} imageUrl={path => client?.url(path) ?? ''}
+              imageHeaders={imageHeaders} imageUrl={imageUrl}
               approvalWhat={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }}
               onAction={key => act(x.session_id, key)}
               onAnswer={text => sendApart(text, { answersTo: x.session_id })}
@@ -265,7 +268,8 @@ export default function Thread() {
           ))}
           {!opening && live && !exchanges.some(x => x.session_id === live.sessionId) && (
             <Fragment key={live.sessionId}>
-              <UserBubble inert x={{ user: live.text, files: live.files?.map(n => ({ id: n, name: n, kind: '' })) }} />
+              <UserBubble inert imageHeaders={imageHeaders} imageUrl={imageUrl}
+                x={{ user: live.text, files: live.files?.map(n => ({ id: n, name: n, kind: '' })) }} />
               <LiveView live={live.live} botName={name} onAction={key => act(live.sessionId, key)} what={() => 'is waiting on your approval.'} />
               <Refused line={refusalFor(refusal, live.sessionId)} />
             </Fragment>
@@ -344,21 +348,16 @@ function Divider({ text }: { text: string }) {
   );
 }
 
-function UserBubble({ x }: {
+function UserBubble({ x, inert, imageHeaders, imageUrl }: {
   x: Pick<Exchange, 'user' | 'files'>;
+  imageHeaders: Record<string, string>; imageUrl: (path: string) => string;
   /** Its file rows cannot be tapped: a message on its way has their names only, not their ids. */
   inert?: boolean;
 }) {
   const t = useTheme();
   return (
     <View style={{ alignSelf: 'flex-end', maxWidth: '82%', gap: 6, alignItems: 'flex-end' }}>
-      {x.files?.map((f, i) => (
-        // by place too: on a message on its way the id is the name, and two files may share one
-        <View key={`${i}-${f.id}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: t.surface, borderWidth: 1, borderColor: t.line }}>
-          <Icon name="attach" size={16} color={t.ink} />
-          <T style={{ fontSize: 13 }}>{f.name}</T>
-        </View>
-      ))}
+      <SentFiles files={x.files ?? []} inert={inert} headers={imageHeaders} url={imageUrl} />
       {!!x.user && (
         <View style={{ paddingVertical: 10, paddingHorizontal: 14, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderBottomRightRadius: 4, borderBottomLeftRadius: 18, backgroundColor: t.brandFill }}>
           <Text selectable style={{ color: t.onFill, fontSize: 15 }}>{x.user}</Text>
@@ -488,7 +487,7 @@ function ExchangeView({ x, convId, botName, live, refused, last, busy, answered,
   if (x.outcome === 'routed') {
     return (
       <View style={{ gap: 14 }}>
-        <UserBubble x={x} />
+        <UserBubble x={x} imageHeaders={imageHeaders} imageUrl={imageUrl} />
         <Divider text={routedNote(x.reply)} />
       </View>
     );
@@ -498,7 +497,7 @@ function ExchangeView({ x, convId, botName, live, refused, last, busy, answered,
   const copies = !!x.reply && (x.outcome === 'done' || x.outcome === 'cut_short');
   return (
     <View style={{ gap: 14 }}>
-      <UserBubble x={x} />
+      <UserBubble x={x} imageHeaders={imageHeaders} imageUrl={imageUrl} />
       {live ? (
         <LiveView live={live} botName={who} onAction={onAction} what={approvalWhat} />
       ) : x.outcome === 'pending' ? (

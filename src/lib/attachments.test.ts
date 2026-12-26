@@ -1,15 +1,16 @@
 import {
-  CANT_GET, CANT_SHOW, cacheName, downloadLine, fileTap, GETTING, GONE, largePath, mimeFor, nextName, NO_APP, SAVED, tapFor, thumbPath,
-  uploadPath, viewerFor, viewerForUpload,
+  CANT_GET, CANT_SAVE, CANT_SHOW, cacheName, downloadLine, fileTap, GETTING, GONE, isAttachmentPath, largePath, mimeFor, nextName, NO_APP,
+  SAVED, tapFor, thumbPath, uploadPath, viewerFor, viewerForUpload, viewerRoute,
 } from './attachments';
 
 test('sentences', () => {
-  expect([GETTING, CANT_GET, GONE, NO_APP, SAVED, CANT_SHOW]).toEqual([
+  expect([GETTING, CANT_GET, GONE, NO_APP, SAVED, CANT_SAVE, CANT_SHOW]).toEqual([
     'Getting the file…',
     "Can't get the file. Try again.",
     'The file is gone.',
     'No app on this phone opens this kind of file.',
     'Saved to the folder you chose.',
+    "Can't save the file there. Try another folder.",
     "Can't show this picture.",
   ]);
 });
@@ -40,6 +41,24 @@ test('paths', () => {
   expect(viewerFor('/files/cat.png', 'cat.png')).toEqual({ show: '/files/cat.png?w=2560', original: '/files/cat.png', name: 'cat.png' });
   // the owner's upload was already fitted by the phone, so there is nothing to scale down
   expect(viewerForUpload({ id: 'f 1', name: 'me.jpg', kind: 'image' })).toEqual({ show: '/uploads/f%201', original: '/uploads/f%201', name: 'me.jpg' });
+});
+
+test('viewerRoute survives the decoding the screen does to its params', () => {
+  const p = viewerForUpload({ id: 'f 1', name: '100%25 a%20b.png', kind: 'image' });
+  const { pathname, params } = viewerRoute(p);
+  expect(pathname).toBe('/picture');
+  expect(Object.fromEntries(Object.entries(params).map(([k, v]) => [k, decodeURIComponent(v)]))).toEqual(p);
+});
+
+test('isAttachmentPath', () => {
+  for (const path of ['/uploads/ab12', uploadPath("a b/c?'"), '/conversations/c1/attachments/a1?w=2560', '/rooms/r%201/attachments/a1']) {
+    expect(isAttachmentPath(path)).toBe(true);
+  }
+  // the first two would name another host once the computer's is put before them
+  for (const path of ['@evil.example/uploads/a', '.evil.example/uploads/a', 'https://evil.example/uploads/a', '//evil.example/uploads/a',
+    '/uploads/', '/uploads/a/b', '/uploads/a?token=1', '/uploads/a\n', '/vault/secret.png', '']) {
+    expect(isAttachmentPath(path)).toBe(false);
+  }
 });
 
 test('downloadLine', () => {
