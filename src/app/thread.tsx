@@ -1,6 +1,7 @@
 // A thread with one bot; ZenBot is the default. The reply being made shows live from the session's events, whether it
 // was started here or on the computer: its tool steps, the approval it waits on, its text as it is written, and why it
-// is paused. A finished one says how it ended.
+// is paused. A finished one says how it ended. The header's Conversations button starts a new conversation or goes back
+// to an earlier one.
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
@@ -12,12 +13,17 @@ import { AttachmentView } from '@/components/AttachmentView';
 import { Markdown } from '@/components/Markdown';
 import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { QuestionFormCard, answeredLine } from '@/components/QuestionFormCard';
+import { ChoiceSheet } from '@/components/Sheet';
 import { BotTile, Button, Enso, IconButton, T } from '@/components/ui';
 import {
   canRetry, emptyReplyNote, followsEnd, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING,
   stepsSummary, stopNote, type Exchange, type Live,
 } from '@/lib/chat';
-import { actionFailure, pauseActions, refusalLine, statusOf, STILL_DOWN, type PauseAction, type Refusal } from '@/lib/sessions';
+import { canStartNew, NEW_NOTE, NEW_TITLE, pickerRows, shownTitle } from '@/lib/conversations';
+import {
+  actionFailure, conversationStatus, elsewhere, pauseActions, refusalFor, runningIn, sessionsIn, statusOf, STILL_DOWN,
+  type PauseAction, type SessionRefusal,
+} from '@/lib/sessions';
 import { MONO, useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
@@ -25,7 +31,6 @@ import { ASSISTANT_ID, useChat } from '@/state/chat';
 import { useSpeech } from '@/state/speech';
 
 const SYNC_MS = 10_000;
-const NO_REFUSAL: Refusal = { botId: '', newest: '', line: '' };
 
 /** What came of a button on a paused task, and the line its card shows for it. */
 interface Acted { ok: boolean; line: string }
@@ -37,7 +42,8 @@ export default function Thread() {
   const botId = param || ASSISTANT_ID;
   const zen = botId === ASSISTANT_ID;
   const {
-    bots, conversations, running, runningFor, sending, errorFor, noticeFor, open, send, syncSessions, stop, resume, retry, wrapUp, clearError, loadBots,
+    bots, conversations, lists, switching, running, sending, errorFor, noticeFor, open, switchTo, send, syncSessions, stop, resume, retry, wrapUp,
+    clearError, loadBots,
   } = useChat();
   const { client, approvals, connection, showToast } = useApp();
   const speech = useSpeech();
@@ -47,7 +53,8 @@ export default function Thread() {
   const [draft, setDraft] = useState('');
   const [newTopic, setNewTopic] = useState(false);
   // why an action on a session was refused: kept here, not in the paused card, which goes once the sessions are read again
-  const [refusal, setRefusal] = useState(NO_REFUSAL);
+  const [refusal, setRefusal] = useState<SessionRefusal | null>(null);
+  const [picking, setPicking] = useState(false); // the Conversations sheet is open
   const scroll = useRef<ScrollViewInstance>(null);
   const end = useRef({ follow: true, y: 0 }); // whether new text scrolls the thread, and where it was scrolled to last
   const bot = bots.find(b => b.id === botId);
@@ -55,11 +62,13 @@ export default function Thread() {
   const conv = conversations[botId] ?? null;
   const error = errorFor(botId);
   const notice = noticeFor(botId);
-  const live = runningFor(botId);
+  const convId = conv?.id ?? null;
+  const opening = switching === botId;
+  const live = runningIn(running, botId, convId);
   const exchanges = (conv?.exchanges ?? []).filter(x => x.outcome !== 'edit');
 
-  // every reply being made in this chat: an older one can still be going above the newest
-  const lives = Object.values(running).filter(r => r.botId === botId).map(r => r.live);
+  // every reply being made in this conversation: an older one can still be going above the newest
+  const lives = sessionsIn(running, botId, convId).map(r => r.live);
   const shownLength = lives.reduce((n, l) => n + shownText(l).length, 0);
   const stepCount = lives.reduce((n, l) => n + l.steps.length, 0);
   const pausedCount = lives.filter(l => l.paused).length;
@@ -80,18 +89,16 @@ export default function Thread() {
   // replies are read aloud only while their chat is on screen; a refusal goes when the owner leaves it
   useFocusEffect(useCallback(() => {
     setViewingBot(botId);
-    return () => { setViewingBot(null); setRefusal(NO_REFUSAL); };
+    return () => { setViewingBot(null); setRefusal(null); };
   }, [botId, setViewingBot]));
 
-  const refused = refusalLine(refusal, botId, live?.sessionId ?? null);
-
   const toEnd = () => setTimeout(() => { if (end.current.follow) scroll.current?.scrollToEnd({ animated: true }); }, 50);
-  useEffect(() => { end.current.follow = true; }, [botId]);
-  useEffect(() => { toEnd(); }, [exchanges.length, shownLength, stepCount, pausedCount, live?.live.paused, refused]);
+  useEffect(() => { end.current.follow = true; }, [botId, convId]);
+  useEffect(() => { toEnd(); }, [convId, opening, exchanges.length, shownLength, stepCount, pausedCount, live?.live.paused, refusal]);
 
   const submit = async (text: string, opts: { answersTo?: string } = {}) => {
     stopSpeech(); // a new message: the last reply's reading is over
-    setRefusal(NO_REFUSAL);
+    setRefusal(null);
     end.current.follow = true;
     toEnd();
     try {
@@ -103,9 +110,9 @@ export default function Thread() {
     }
   };
 
-  /** Does what a button asks of a session; a refusal shows under the thread. Never rejects. */
+  /** Does what a button asks of a session; a refusal shows under its exchange. Never rejects. */
   const act = async (sessionId: string, key: PauseAction): Promise<Acted> => {
-    setRefusal(NO_REFUSAL);
+    setRefusal(null);
     try {
       if (key === 'retry') {
         const resumed = await retry(sessionId);
@@ -114,16 +121,29 @@ export default function Thread() {
       await { resume, wrapUp, stop }[key](sessionId);
       return { ok: true, line: '' };
     } catch (e) {
-      setRefusal({ botId, newest: live?.sessionId ?? sessionId, line: actionFailure(e, key) });
+      setRefusal({ sessionId, line: actionFailure(e, key) });
       return { ok: false, line: '' };
     }
+  };
+
+  /** Shows the conversation picked in the sheet; null starts a new one. The draft stays. */
+  const pick = async (id: string | null) => {
+    setPicking(false);
+    if (id && id === convId) return;
+    await switchTo(botId, id); // never rejects; the error line says when it could not be opened
+    setRefusal(null);
+    end.current.follow = true;
   };
 
   // which session's form a later message answered, and with what
   const answers = new Map<string, string>();
   for (const x of exchanges) if (x.answers_to) answers.set(x.answers_to, answeredLine(x.user));
   const busy = !!live || !!sending;
-  const subtitle = live ? statusOf(live.live) : zen ? 'Main assistant' : bot?.role ?? '';
+  const subtitle = live ? statusOf(live.live) : shownTitle(conv) || (zen ? 'Main assistant' : bot?.role ?? '');
+  const reachable = connection !== 'unreachable';
+  const canPick = sending !== botId && !opening && reachable;
+  const workingElsewhere = elsewhere(running, botId, convId).length > 0;
+  const canSend = !!draft.trim() && !opening;
 
   return (
     <MainScreen>
@@ -133,6 +153,18 @@ export default function Thread() {
         <View style={{ flex: 1 }}>
           <T style={{ fontWeight: '600' }}>{name}</T>
           <T muted style={{ fontSize: 12 }} numberOfLines={1}>{subtitle}</T>
+        </View>
+        <View>
+          <IconButton name="chat_multiple" color={canPick ? t.ink : t.border}
+            label={workingElsewhere ? 'Conversations, a reply is being made in another one' : 'Conversations'}
+            onPress={() => {
+              if (!canPick) return;
+              setPicking(true);
+              open(botId).catch(() => {}); // reads the list again
+            }} />
+          {workingElsewhere && (
+            <View pointerEvents="none" style={{ position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: t.brandText }} />
+          )}
         </View>
         {canRead && (
           <IconButton name={reading ? 'speaker_2' : 'speaker_mute'} label="Read replies aloud"
@@ -153,15 +185,21 @@ export default function Thread() {
           onScroll={({ nativeEvent: { contentOffset: { y }, layoutMeasurement, contentSize } }) => {
             end.current = { follow: followsEnd(end.current.follow, end.current.y, { y, height: layoutMeasurement.height, content: contentSize.height }), y };
           }}>
-          {!exchanges.length && !live && (
+          {opening && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 40 }}>
+              <SpinnerRing color={t.brandText} />
+              <T muted style={{ fontSize: 14 }}>Opening…</T>
+            </View>
+          )}
+          {!opening && !exchanges.length && !live && (
             <View style={{ gap: 8, paddingVertical: 40, paddingHorizontal: 8, alignItems: 'center' }}>
               <T style={{ fontSize: 18, fontWeight: '600' }}>{zen ? 'Ask ZenBot anything' : `Message ${name}`}</T>
               <T muted style={{ textAlign: 'center' }}>{zen ? 'It answers directly, or hands your message to the right bot or room.' : bot?.role ?? ''}</T>
             </View>
           )}
-          {exchanges.map((x, i) => (
+          {!opening && exchanges.map((x, i) => (
             <ExchangeView key={`${x.session_id || 'x'}-${i}`} x={x} convId={conv?.id ?? ''} botName={name}
-              live={running[x.session_id]?.live ?? null}
+              live={running[x.session_id]?.live ?? null} refused={refusalFor(refusal, x.session_id)}
               last={i === exchanges.length - 1} busy={busy} answered={x.session_id ? answers.get(x.session_id) ?? null : null}
               imageHeaders={client?.headers() ?? {}} imageUrl={path => client?.url(path) ?? ''}
               approvalWhat={id => { const a = approvals.find(y => y.id === id); return a ? describe(a).what : 'is waiting on your approval.'; }}
@@ -170,20 +208,20 @@ export default function Thread() {
               onRetry={() => submit(x.user)}
               onCopy={async text => { await Clipboard.setStringAsync(text); showToast('Copied.'); }} />
           ))}
-          {live && !exchanges.some(x => x.session_id === live.sessionId) && (
+          {!opening && live && !exchanges.some(x => x.session_id === live.sessionId) && (
             <Fragment key={live.sessionId}>
               <UserBubble x={{ user: live.text }} />
               <LiveView live={live.live} botName={name} onAction={key => act(live.sessionId, key)} what={() => 'is waiting on your approval.'} />
+              <Refused line={refusalFor(refusal, live.sessionId)} />
             </Fragment>
           )}
-          {sending === botId && !live && (
+          {!opening && sending === botId && !live && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <SpinnerRing color={t.brandText} />
               <T muted style={{ fontSize: 14 }}>{zen ? 'Finding the right bot…' : 'Sending…'}</T>
             </View>
           )}
           {!!notice && <Divider text={notice} />}
-          {!!refused && <T style={{ color: t.dangerText, fontSize: 14 }}>{refused}</T>}
           {!!error && <T style={{ color: t.dangerText, fontSize: 14 }}>{error}</T>}
         </ScrollView>
 
@@ -198,18 +236,33 @@ export default function Thread() {
               accessibilityLabel={`Message ${name}`}
               style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }}
             />
-            {live ? (
+            {live && !opening ? (
               <IconButton name="stop_filled" label="Stop" onPress={() => void act(live.sessionId, 'stop')} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
             ) : (
-              <IconButton name="send_filled" label="Send" color={draft.trim() ? t.onFill : t.muted}
-                onPress={() => { if (draft.trim() && !sending && connection !== 'unreachable') submit(draft); }}
-                style={{ backgroundColor: draft.trim() ? t.brandFill : t.surfaceSubtle }} />
+              <IconButton name="send_filled" label="Send" color={canSend ? t.onFill : t.muted}
+                onPress={() => { if (canSend && !sending && reachable) submit(draft); }}
+                style={{ backgroundColor: canSend ? t.brandFill : t.surfaceSubtle }} />
             )}
           </View>
         </View>
       </KeyboardAvoidingView>
+
+      {/* mounted only while open, so its rows are not made again for every word of a reply */}
+      {picking && (
+        <ChoiceSheet visible title="Conversations" onCancel={() => setPicking(false)} choices={[
+          { key: 'new', label: NEW_TITLE, note: NEW_NOTE, disabled: !canStartNew(conv), onPress: () => void pick(null) },
+          ...pickerRows(lists[botId]?.conversations ?? [], convId, id => conversationStatus(running, botId, id))
+            .map(row => ({ ...row, onPress: () => void pick(row.key) })),
+        ]} />
+      )}
     </MainScreen>
   );
+}
+
+/** Why the computer refused what a button asked of the exchange above it. */
+function Refused({ line }: { line: string }) {
+  const t = useTheme();
+  return line ? <T style={{ color: t.dangerText, fontSize: 14 }}>{line}</T> : null;
 }
 
 function Divider({ text }: { text: string }) {
@@ -352,8 +405,8 @@ function LiveView({ live, botName, onAction, what }: {
   );
 }
 
-function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry, onCopy }: {
-  x: Exchange; convId: string; botName: string; live: Live | null; last: boolean; busy: boolean; answered: string | null;
+function ExchangeView({ x, convId, botName, live, refused, last, busy, answered, imageHeaders, imageUrl, approvalWhat, onAction, onAnswer, onRetry, onCopy }: {
+  x: Exchange; convId: string; botName: string; live: Live | null; refused: string; last: boolean; busy: boolean; answered: string | null;
   imageHeaders: Record<string, string>; imageUrl: (path: string) => string; approvalWhat: (id: string) => string;
   onAction: (key: PauseAction) => Promise<Acted>; onAnswer: (text: string) => Promise<void>; onRetry: () => void; onCopy: (text: string) => void;
 }) {
@@ -418,6 +471,7 @@ function ExchangeView({ x, convId, botName, live, last, busy, answered, imageHea
           )}
         </View>
       )}
+      <Refused line={refused} />
     </View>
   );
 }

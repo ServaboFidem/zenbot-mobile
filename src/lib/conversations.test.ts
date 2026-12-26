@@ -1,5 +1,5 @@
 import {
-  canStartNew, chatTarget, conversationTitle, conversationWhen, countLine, keepsRead, mustMakeCurrent, pickerRows, recentRows,
+  canStartNew, chatTarget, conversationTitle, conversationWhen, countLine, keepsRead, mustMakeCurrent, pickerRows, recentRows, shownTitle,
   type ConversationBrief,
 } from './conversations';
 import type { SessionBrief } from './sessions';
@@ -72,6 +72,12 @@ it('keeps a read only while its conversation is the shown one', () => {
 
 it('offers New only on a conversation that has something in it', () => {
   expect([canStartNew({ exchanges: [{}] }), canStartNew({ exchanges: [] }), canStartNew(null)]).toEqual([true, false, false]);
+});
+
+it('titles the shown conversation once it has a title or something in it', () => {
+  expect(shownTitle({ title: 'Trip to Lisbon', exchanges: [] })).toBe('Trip to Lisbon');
+  expect(shownTitle({ title: '', exchanges: [{}] })).toBe('New conversation');
+  expect([shownTitle({ title: ' ', exchanges: [] }), shownTitle(null)]).toEqual(['', '']);
 });
 
 describe('the chat a session opens', () => {

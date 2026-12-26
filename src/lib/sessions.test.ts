@@ -2,7 +2,7 @@ import { emptyLive } from './chat';
 import { HttpError, Unreachable } from './http';
 import {
   actionFailure, afterRead, apply, begin, conversationStatus, elsewhere, finish, fromSession, NOT_PAUSED, oneAtATime, ownerOf, pauseActions, refusalFor,
-  refusalLine, runningFor, runningIn, settle, started, statusOf, streamEnd, strip, toFollow, waitsAnew, type PauseAction, type SessionBrief,
+  runningIn, sessionsIn, settle, started, statusOf, streamEnd, strip, toFollow, waitsAnew, type PauseAction, type SessionBrief,
 } from './sessions';
 
 const s = (over: Partial<SessionBrief>): SessionBrief => ({ id: 's1', bot_id: 'researcher', task: 'Find it', state: 'running', steps: 0, conversation_id: 'c1', ...over });
@@ -80,11 +80,6 @@ describe('the map', () => {
     expect(settle(map, [s({ id: 's2', state: 'running' })])).toBe(map);
     expect(settle(map, [])).toBe(map);
   });
-  it("answers a bot's newest session", () => {
-    const map = begin(begin({}, started('s1', 'researcher', 'c1', 'a', 1)), fromSession(s({ id: 's2', created_at: '2026-12-25T10:00:00Z' }), 2));
-    expect(runningFor(map, 'researcher')?.sessionId).toBe('s2');
-    expect(runningFor(map, 'writer')).toBeNull();
-  });
 });
 
 describe("a conversation's sessions", () => {
@@ -96,6 +91,11 @@ describe("a conversation's sessions", () => {
     expect(runningIn({ a: map.a }, 'bot', 'c9')).toBeNull();
   });
   it("counts every one of the bot's when no conversation is shown", () => expect(runningIn(map, 'bot', null)?.sessionId).toBe('c'));
+  it('lists every one that counts, newest first', () => {
+    expect(sessionsIn(map, 'bot', 'c1').map(r => r.sessionId)).toEqual(['c', 'a']);
+    expect(sessionsIn(map, 'bot', null).map(r => r.sessionId)).toEqual(['c', 'b', 'a']);
+    expect(sessionsIn(map, 'nobody', null)).toEqual([]);
+  });
   it('lists the ones known to be elsewhere, newest first', () => {
     expect(elsewhere(map, 'bot', 'c1').map(r => r.sessionId)).toEqual(['b']);
     expect(elsewhere(map, 'bot', 'c9').map(r => r.sessionId)).toEqual(['b', 'a']);
@@ -220,18 +220,6 @@ describe('the status word', () => {
     expect(statusOf(live([pause]))).toBe('Paused');
     expect(statusOf(live([approval]))).toBe('Waiting on your approval');
     expect(statusOf(live([pause, approval]))).toBe('Waiting on your approval');
-  });
-});
-
-describe("a refusal's line", () => {
-  const refusal = { botId: 'researcher', newest: 's2', line: 'session is done' };
-  it('shows in its own chat while no newer session runs there', () => {
-    expect(refusalLine(refusal, 'researcher', 's2')).toBe('session is done');
-    expect(refusalLine(refusal, 'researcher', null)).toBe('session is done');
-  });
-  it('is hidden in another chat, and once a newer session runs', () => {
-    expect(refusalLine(refusal, 'writer', null)).toBe('');
-    expect(refusalLine(refusal, 'researcher', 's3')).toBe('');
   });
 });
 

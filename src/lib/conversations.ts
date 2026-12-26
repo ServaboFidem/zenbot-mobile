@@ -17,6 +17,11 @@ export function conversationTitle(c: { title?: string | null } | null | undefine
   return c?.title?.trim() || NEW_TITLE;
 }
 
+/** The shown conversation's title for the thread's header; empty while it has no title and nothing in it. */
+export function shownTitle(shown: { title?: string; exchanges: unknown[] } | null): string {
+  return shown?.title?.trim() || shown?.exchanges.length ? conversationTitle(shown) : '';
+}
+
 /** When it was last used: a time today, a short date otherwise, empty when unknown. */
 export function conversationWhen(c: { updated_at?: string; created_at?: string } | null | undefined, now = new Date()): string {
   const d = new Date(c?.updated_at || c?.created_at || '');

@@ -13,7 +13,7 @@ import { COULD_NOT_OPEN, keepsRead, mustMakeCurrent, RECENT_LIMIT, type BotConve
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
 import {
-  afterRead, apply, begin, finish, fromSession, oneAtATime, ownerOf, runningFor as newestFor, settle, started, streamEnd, toFollow, waitsAnew,
+  afterRead, apply, begin, finish, fromSession, oneAtATime, ownerOf, settle, started, streamEnd, toFollow, waitsAnew,
   type RunMap, type Running, type SessionBrief,
 } from '@/lib/sessions';
 import { followSession, type LedgerEvent } from '@/lib/sse';
@@ -54,8 +54,6 @@ interface ChatValue {
   /** The bot a switch is on its way for. */
   switching: string | null;
   running: RunMap;
-  /** The newest session followed in a bot's chat. */
-  runningFor(botId: string): Running | null;
   sending: string | null; // the bot a send is on its way to
   /** Answers the list it read. */
   loadBots(): Promise<Bot[]>;
@@ -531,7 +529,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={{
-      bots, conversations, lists, recent, switching, running, runningFor: botId => newestFor(running, botId), sending,
+      bots, conversations, lists, recent, switching, running, sending,
       loadBots, open, switchTo, openChat, loadRecent, send, syncSessions, stop, resume, retry, wrapUp,
       errorFor: botId => errors[botId] ?? '', noticeFor: botId => notices[botId] ?? '', clearError, onReplyFinished,
     }}>

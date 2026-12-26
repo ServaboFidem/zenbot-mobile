@@ -148,14 +148,15 @@ export function afterRead(end: StreamEnd, now: { following: boolean; ended: bool
 
 const newestFirst = (map: RunMap) => Object.values(map).sort((a, b) => b.startedAt - a.startedAt);
 
-export function runningFor(map: RunMap, botId: string): Running | null {
-  return newestFirst(map).find(r => r.botId === botId) ?? null;
+/** A bot's followed sessions in a conversation, newest first. One whose conversation is not known yet counts; with no
+ *  conversation given, every one of the bot's does. */
+export function sessionsIn(map: RunMap, botId: string, conversationId: string | null): Running[] {
+  return newestFirst(map).filter(r => r.botId === botId && (!conversationId || !r.conversationId || r.conversationId === conversationId));
 }
 
-/** The newest followed session of a bot in a conversation. One whose conversation is not known yet counts; with no
- *  conversation given, every one of the bot's does. */
+/** The newest of `sessionsIn`. */
 export function runningIn(map: RunMap, botId: string, conversationId: string | null): Running | null {
-  return newestFirst(map).find(r => r.botId === botId && (!conversationId || !r.conversationId || r.conversationId === conversationId)) ?? null;
+  return sessionsIn(map, botId, conversationId)[0] ?? null;
 }
 
 /** A bot's followed sessions known to be in another conversation, newest first. */
@@ -184,14 +185,6 @@ export function actionFailure(e: unknown, action: PauseAction): string {
   if (e.status === 409 && (action === 'resume' || action === 'retry')) return NOT_PAUSED;
   return e.detail || e.message;
 }
-
-/** Why an action on a session was refused, and the newest session of its chat when the button was pressed. */
-export interface Refusal { botId: string; newest: string; line: string }
-
-/** The refusal's line for a chat whose newest session is `newest`; empty in another chat, and once a newer session runs:
- *  it was not about that one. */
-export const refusalLine = (r: Refusal, botId: string, newest: string | null) =>
-  (r.botId === botId && (!newest || newest === r.newest) ? r.line : '');
 
 /** Why an action on a session was refused. */
 export interface SessionRefusal { sessionId: string; line: string }
