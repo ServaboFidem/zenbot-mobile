@@ -1,5 +1,5 @@
 import {
-  CANT_GET, CANT_SHOW, cacheName, downloadLine, fileTap, GETTING, GONE, largePath, NO_APP, SAVED, tapFor, thumbPath,
+  CANT_GET, CANT_SHOW, cacheName, downloadLine, fileTap, GETTING, GONE, largePath, nextName, NO_APP, SAVED, tapFor, thumbPath,
   uploadPath, viewerFor, viewerForUpload,
 } from './attachments';
 
@@ -46,4 +46,12 @@ test('downloadLine', () => {
   expect(downloadLine(404)).toBe(GONE);
   expect(downloadLine(500)).toBe(CANT_GET);
   expect(downloadLine(null)).toBe(CANT_GET);
+});
+
+test('nextName', () => {
+  expect(nextName('a.pdf', 2)).toBe('a (2).pdf');
+  expect(nextName('notes', 3)).toBe('notes (3)');
+  // a leading dot starts a name, not a suffix
+  expect(nextName('.env', 2)).toBe('.env (2)');
+  expect(nextName('a.tar.gz', 9)).toBe('a.tar (9).gz');
 });

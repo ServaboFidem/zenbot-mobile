@@ -34,6 +34,13 @@ export function cacheName(name: string, fallback: string): string {
   return safe.slice(0, NAME_MAX - end.length) + end;
 }
 
+/** The `n`th name for a file whose own is taken: `a.pdf` gives `a (2).pdf`. */
+export function nextName(name: string, n: number): string {
+  // a leading dot starts a name, not a suffix
+  const end = /(?<=.)\.[^.]*$/.exec(name)?.[0] ?? '';
+  return `${name.slice(0, name.length - end.length)} (${n})${end}`;
+}
+
 /** The line for a failed download: GONE for a 404, CANT_GET otherwise. */
 export const downloadLine = (status: number | null) => (status === 404 ? GONE : CANT_GET);
 
