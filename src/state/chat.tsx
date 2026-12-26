@@ -9,6 +9,7 @@ import { router } from 'expo-router';
 
 import { makeBatcher } from '@/lib/batch';
 import { chattable, type Conversation } from '@/lib/chat';
+import { SEND_WITH_FILES_TIMEOUT_MS } from '@/lib/chatFiles';
 import { COULD_NOT_OPEN, keepsRead, mustMakeCurrent, RECENT_LIMIT, type BotConversations, type ConversationBrief } from '@/lib/conversations';
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
@@ -32,11 +33,28 @@ export interface Bot {
   tunes_prompts?: boolean;
   /** The slugs of the skills attached to it. */
   skills?: string[];
+  /** Whether its model takes pictures; null or absent while the computer does not know. */
+  sees_images?: boolean | null;
 }
 
 export { chattable } from '@/lib/chat';
 
 const LOST_TOUCH = 'Lost touch with ZenBot while it was replying. The reply shows here once it can be reached.';
+
+export interface SendOptions {
+  newTopic?: boolean;
+  answersTo?: string;
+  /** The ids of the files that go with it, and their names in the same order. */
+  uploads?: string[];
+  fileNames?: string[];
+  /** Which of `uploads` may still go; asked after each wait. Absent: all of them. */
+  still?: () => string[];
+  /** Called once, the moment the computer has taken the message. */
+  onTaken?: () => void;
+}
+
+/** A request that carries files may take longer. */
+const limitFor = (uploads: string[]) => (uploads.length ? { timeoutMs: SEND_WITH_FILES_TIMEOUT_MS } : undefined);
 
 /** One session's open stream, and the events gathered from it until the screen is next redrawn. */
 interface Stream {
@@ -70,7 +88,9 @@ interface ChatValue {
   openChat(botId: string, conversationId?: string | null): void;
   /** Never throws; on a failed read `recent` stays as it was. */
   loadRecent(): Promise<void>;
-  send(botId: string, text: string, opts?: { newTopic?: boolean; answersTo?: string }): Promise<void>;
+  /** Needs text or a file. When the files were all removed during the send and there is no text, nothing is sent and
+   *  `onTaken` is not called. */
+  send(botId: string, text: string, opts?: SendOptions): Promise<void>;
   /** Reads the computer's sessions and follows the ones not followed yet. Answers the list, or null when it could not
    *  be read. Reads never overlap: a call made during one gets the answer of the next. It never throws, and its
    *  identity changes only with the pairing. */
@@ -471,11 +491,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [load, readList, readShown, show]);
 
   /** `shown` is the conversation the message was written in, or null when none was shown. */
-  const startTask = useCallback(async (botId: string, task: string, shown: string | null, extra: Record<string, unknown> = {}) => {
-    const body = { task, ...(shown ? { conversation_id: shown } : {}), ...extra };
-    const r = await load(c => c.request<{ session_id: string }>('POST', `/bots/${encodeURIComponent(botId)}/tasks`, body));
+  const startTask = useCallback(async (
+    botId: string, task: string, shown: string | null, uploads: string[], { answersTo, uploads: asked = [], fileNames, onTaken }: SendOptions,
+  ) => {
+    const body = {
+      task, ...(shown ? { conversation_id: shown } : {}), ...(answersTo ? { answers_to: answersTo } : {}), ...(uploads.length ? { uploads } : {}),
+    };
+    const r = await load(c => c.request<{ session_id: string }>('POST', `/bots/${encodeURIComponent(botId)}/tasks`, body, limitFor(uploads)));
+    onTaken?.();
     sentHere.current.add(r.session_id);
-    follow(started(r.session_id, botId, shown ?? '', task, Date.now()));
+    const names = uploads.length ? fileNames?.filter((_, i) => uploads.includes(asked[i])) : undefined; // of the files that went
+    follow(started(r.session_id, botId, shown ?? '', task, Date.now(), names));
     // shows the user's message, pending, at once
     if (shown) {
       readShown(botId).catch(() => {});
@@ -485,9 +511,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, [load, follow, open, readShown, syncSessions]);
 
-  const send = useCallback(async (botId: string, text: string, opts: { newTopic?: boolean; answersTo?: string } = {}) => {
+  const send = useCallback(async (botId: string, text: string, opts: SendOptions = {}) => {
     const task = text.trim();
-    if (!task || sending) return;
+    // asked again after each wait: the owner may have removed a file meanwhile
+    const ids = () => (opts.still ? opts.still() : opts.uploads ?? []);
+    if ((!task && !ids().length) || sending) return;
     setError(botId, '');
     setNotice(botId, '');
     setSending(botId);
@@ -496,11 +524,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const shown = onScreen(botId) ?? shownId.current[botId] ?? null;
     try {
       if (shown) await keepCurrent(botId, shown);
-      // a message to ZenBot is routed first, unless it answers ZenBot's own question form
-      if (botId === ASSISTANT_ID && !opts.answersTo) {
+      // a message to ZenBot is routed first, unless it answers ZenBot's own question form or is only files: routing
+      // goes by the words
+      if (task && botId === ASSISTANT_ID && !opts.answersTo) {
+        const uploads = ids();
         const routed = await load(c => c.request<{ outcome: string; room_id?: string; bot_id?: string; conversation_id?: string }>(
-          'POST', '/orchestrate', { text: task, new_topic: !!opts.newTopic }));
+          'POST', '/orchestrate', { text: task, new_topic: !!opts.newTopic, ...(uploads.length ? { uploads } : {}) }, limitFor(uploads)));
         if (routed.outcome === 'room') {
+          opts.onTaken?.(); // the files went to the room with it
           await open(botId);
           // the room the message went to opens, as on the desktop; the thread keeps a line saying where it went
           if (routed.room_id) router.push({ pathname: '/rooms/[id]', params: { id: routed.room_id } });
@@ -509,13 +540,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }
         if (routed.outcome === 'studio' && routed.bot_id) {
           // a design starts in the design bot's own conversation, as on the desktop; the studio stays on the computer
-          await load(c => c.request('POST', `/bots/${encodeURIComponent(routed.bot_id!)}/tasks`, { task, conversation_id: routed.conversation_id }));
+          const files = ids();
+          await load(c => c.request('POST', `/bots/${encodeURIComponent(routed.bot_id!)}/tasks`,
+            { task, conversation_id: routed.conversation_id, ...(files.length ? { uploads: files } : {}) }, limitFor(files)));
+          opts.onTaken?.();
           setNotice(botId, 'ZenBot handed this to the design studio. Open it on your computer to see the design.');
           await open(botId);
           return;
         }
       }
-      await startTask(botId, task, shown, opts.answersTo ? { answers_to: opts.answersTo } : {});
+      const uploads = ids();
+      if (!task && !uploads.length) return; // it was only files, and they were all removed meanwhile
+      await startTask(botId, task, shown, uploads, opts);
     } catch (e) {
       setError(botId, e instanceof HttpError ? e.detail || e.message : e instanceof Unreachable ? "Can't reach ZenBot. The message was not sent." : String(e));
       throw e;
