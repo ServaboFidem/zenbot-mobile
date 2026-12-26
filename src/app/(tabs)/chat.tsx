@@ -1,4 +1,5 @@
-// Chat: ZenBot pinned at the top, then the other bots. Coming into view also follows what runs on the computer.
+// Chat: ZenBot pinned at the top, then the other bots, the rooms and the newest conversations. Coming into view also
+// follows what runs on the computer.
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -7,6 +8,7 @@ import { Icon } from '@/components/Icon';
 import { MainScreen } from '@/components/overlays';
 import { BotTile, Card, Enso, IconButton, SectionLabel, T } from '@/components/ui';
 import { recentRows } from '@/lib/conversations';
+import { readRooms, roomRows, type Room } from '@/lib/rooms';
 import { useTheme } from '@/lib/theme';
 import { useApp, usePending } from '@/state/app';
 import { ASSISTANT_ID, chattable, useChat } from '@/state/chat';
@@ -14,13 +16,16 @@ import { ASSISTANT_ID, chattable, useChat } from '@/state/chat';
 export default function ChatList() {
   const t = useTheme();
   const { bots, loadBots, conversations, open, syncSessions, recent, loadRecent, openChat } = useChat();
-  const { connection } = useApp();
+  const { connection, load } = useApp();
   const pending = usePending();
   const [refreshing, setRefreshing] = useState(false);
+  const [rooms, setRooms] = useState<Room[]>([]);
 
   const refresh = useCallback(async () => {
-    await Promise.allSettled([loadBots(), open(ASSISTANT_ID), syncSessions(), loadRecent()]);
-  }, [loadBots, open, syncSessions, loadRecent]);
+    // a failed read of the rooms leaves the last list
+    const loadRooms = async () => setRooms(readRooms(await load(c => c.request<unknown>('GET', '/rooms'))));
+    await Promise.allSettled([loadBots(), open(ASSISTANT_ID), syncSessions(), loadRecent(), loadRooms()]);
+  }, [loadBots, open, syncSessions, loadRecent, load]);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
   const zen = conversations[ASSISTANT_ID];
@@ -30,6 +35,7 @@ export default function ChatList() {
     const b = bots.find(x => x.id === id);
     return b && chattable(b) ? (id === ASSISTANT_ID ? 'ZenBot' : b.name) : null;
   });
+  const roomList = roomRows(rooms, bots, s => pending.some(a => a.session_id === s));
   const offline = connection === 'unreachable';
   const go = (bot: string) => router.push({ pathname: '/thread', params: { bot } });
 
@@ -77,6 +83,32 @@ export default function ChatList() {
             </Card>
           </View>
         )}
+
+        <View style={{ gap: 8 }}>
+          <SectionLabel>Rooms</SectionLabel>
+          <Card>
+            {roomList.map((r, i) => (
+              <Pressable key={r.id} accessibilityRole="button" disabled={offline} onPress={() => router.push({ pathname: '/rooms/[id]', params: { id: r.id } })}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: i ? 1 : 0, borderTopColor: t.line, opacity: offline ? 0.45 : 1 }}>
+                <View style={{ width: 36, height: 36, borderRadius: 8, backgroundColor: t.brandTint, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="people_community" size={20} color={t.brandText} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <T style={{ fontWeight: '600' }} numberOfLines={1}>{r.name}</T>
+                  {r.waits
+                    ? <Text style={{ fontSize: 14, color: t.warningText, fontWeight: '600' }}>{r.line}</Text>
+                    : <T muted style={{ fontSize: 14 }} numberOfLines={1}>{r.line}</T>}
+                </View>
+                <Icon name="chevron_right" size={16} color={t.ink} />
+              </Pressable>
+            ))}
+            <Pressable accessibilityRole="button" disabled={offline} onPress={() => router.push(rooms.length ? '/rooms' : '/rooms/edit')}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48, paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: roomList.length ? 1 : 0, borderTopColor: t.line, opacity: offline ? 0.45 : 1 }}>
+              <T style={{ fontWeight: '600' }}>{rooms.length ? 'All rooms' : 'New room'}</T>
+              <Icon name="chevron_right" size={16} color={t.ink} />
+            </Pressable>
+          </Card>
+        </View>
 
         {rows.length > 0 && (
           <View style={{ gap: 8 }}>
