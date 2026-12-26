@@ -1,7 +1,7 @@
 // A room: the current conversation's posts (yours on the right, each bot's reply as a chat reply with what it
-// attached), who is working, and a Post box with the members as @ chips. Read every 2 s while a bot works and every
-// 10 s otherwise. The menu switches or starts a conversation, edits the members, archives and deletes. A bot's
-// step-by-step activity stays on the computer; an approval it waits on shows here and opens the approval.
+// attached), the working bot's turn live (its steps, text, pause and approval) with a Stop button, and a Post box with
+// the members as @ chips. The room is read every 2 s while a bot works and every 10 s otherwise; the turn comes from
+// its session's stream. The menu switches or starts a conversation, edits the members, archives and deletes.
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
@@ -9,19 +9,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttachmentView } from '@/components/AttachmentView';
 import { Icon } from '@/components/Icon';
+import { LiveView, type Acted } from '@/components/LiveView';
 import { Markdown } from '@/components/Markdown';
 import { MainScreen, SpinnerRing } from '@/components/overlays';
 import { ChoiceSheet, ConfirmSheet } from '@/components/Sheet';
 import { OFFLINE } from '@/components/settings';
 import { BotTile, IconButton, T } from '@/components/ui';
+import { pendingOf } from '@/lib/approvals';
+import { emptyLive, shownText } from '@/lib/chat';
 import { HttpError, SignedOut, Unreachable } from '@/lib/http';
 import {
-  POLL_BUSY_MS, POLL_IDLE_MS, conversationLabel, floorLine, membersLine, nameOf, postTime, readRoom, refusalText, withMention,
-  type Room, type RoomPost,
+  POLL_BUSY_MS, POLL_IDLE_MS, conversationLabel, floorLine, keptStop, membersLine, nameOf, postTime, readRoom, refusalText,
+  stopMark, stoppedLine, withMention, type Room, type RoomPost, type StopMark,
 } from '@/lib/rooms';
+import { pauseActions, type PauseAction } from '@/lib/sessions';
 import { useTheme } from '@/lib/theme';
 import { useApp } from '@/state/app';
 import { useChat } from '@/state/chat';
+import { useRoomTurn } from '@/state/roomTurn';
 
 const sentenceOf = (e: unknown, fallback: string): string =>
   e instanceof Unreachable ? OFFLINE : e instanceof HttpError && e.detail ? refusalText(e.detail) : fallback;
@@ -43,6 +48,8 @@ export default function RoomScreen() {
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [focused, setFocused] = useState(false);
+  const [stopped, setStopped] = useState<StopMark | null>(null);
+  const [stopping, setStopping] = useState(false);
   const seq = useRef(0);
   const scroll = useRef<ScrollViewInstance>(null);
   const online = connection === 'online';
@@ -54,6 +61,7 @@ export default function RoomScreen() {
       const r = readRoom(await load(c => c.request<unknown>('GET', `${path}/turn`)));
       if (mine !== seq.current) return;
       setRoom(r);
+      if (r) setStopped(s => keptStop(s, r)); // once gone, the line does not come back
       setProblem('');
     } catch (e) {
       if (e instanceof SignedOut || mine !== seq.current) return;
@@ -89,7 +97,10 @@ export default function RoomScreen() {
     let ok = false;
     try {
       const r = readRoom(await fn());
-      if (r) setRoom(r);
+      if (r) {
+        setRoom(r);
+        setStopped(s => keptStop(s, r));
+      }
       if (done) showToast(done);
       ok = true;
     } catch (e) {
@@ -144,7 +155,30 @@ export default function RoomScreen() {
     setBusy(false);
   };
 
-  const waiting = room?.session ? approvals.find(a => a.session_id === room.session) : undefined;
+  const { live, act: turnAction } = useRoomTurn(room?.session ?? '', refresh);
+  const speaker = room ? nameOf(bots, room.speaking) : '';
+  // Until the turn's stream has shown anything, the approvals list may be the first to know of a request.
+  const listed = room?.session && !live?.approvalId && !live?.steps.length && !(live && shownText(live))
+    ? pendingOf(approvals).find(a => a.session_id === room.session) : undefined;
+  const shown = listed ? { ...(live ?? emptyLive()), approvalId: listed.id } : live;
+  // a paused card with its own Stop leaves no need for the screen's
+  const cardStops = !!live && pauseActions(live).some(a => a.key === 'stop');
+
+  const onTurn = async (key: PauseAction): Promise<Acted> => {
+    const mark = key === 'stop' && room ? stopMark(room, speaker) : null;
+    const did = await turnAction(key);
+    if (did.ok && mark) setStopped(mark);
+    return did;
+  };
+
+  const stop = async () => {
+    setStopping(true);
+    setError('');
+    const did = await onTurn('stop');
+    if (!did.ok) setError(did.line);
+    setStopping(false);
+  };
+
   const headers = client?.headers() ?? {};
   const url = (p: string) => client?.url(p) ?? '';
   const convs = room?.conversations ?? [];
@@ -181,21 +215,27 @@ export default function RoomScreen() {
               {room.posts.map(p => (
                 <PostView key={p.id} p={p} roomId={room.id} name={nameOf(bots, p.author)} headers={headers} url={url} />
               ))}
-              {working && (
+              {!!stopped && !!keptStop(stopped, room) && <T muted style={{ fontSize: 14 }}>{stoppedLine(stopped.name)}</T>}
+              {!!room.session && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <BotTile name={speaker} size={24} />
+                  <T style={{ fontWeight: '600', fontSize: 14 }}>{speaker}</T>
+                </View>
+              )}
+              {working && !(room.session && live) && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <SpinnerRing color={t.brandText} />
                   <T muted style={{ fontSize: 14 }}>{floorLine(room, bots)}</T>
                 </View>
               )}
-              {waiting && (
-                <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/approval/[id]', params: { id: waiting.id } })}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 8, backgroundColor: t.warningTint, borderWidth: 1, borderColor: t.warningText }}>
-                  <Icon name="shield_checkmark" color={t.warningText} />
-                  <View style={{ flex: 1 }}>
-                    <T style={{ fontWeight: '600', fontSize: 14 }}>Waiting on your approval</T>
-                    <T muted style={{ fontSize: 14 }} numberOfLines={2}>{`${nameOf(bots, room.speaking)}: ${waiting.title || 'an action'}`}</T>
-                  </View>
-                  <T style={{ fontWeight: '600', fontSize: 14 }}>Review</T>
+              {!!room.session && !!shown && (
+                <LiveView key={room.session} live={shown} botName={speaker} onAction={onTurn} what={() => 'is waiting on your approval.'} />
+              )}
+              {!!room.session && !cardStops && (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${speaker}`} accessibilityState={{ disabled: stopping || !online }}
+                  disabled={stopping || !online} onPress={() => void stop()}
+                  style={{ height: 44, borderRadius: 6, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center', opacity: stopping || !online ? 0.5 : 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '600', color: t.ink }}>Stop</Text>
                 </Pressable>
               )}
             </>

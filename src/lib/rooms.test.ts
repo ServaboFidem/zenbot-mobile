@@ -1,6 +1,6 @@
 import {
   FILES_HEADER, NOBODY_ANSWERS, answerers, conversationLabel, firstLine, floorLine, formAnswer, groupRooms, membersLine, nameOf, postText,
-  readRoom, readRooms, refusalText, replyBar, replyLine, roomBots, roomProblem, roomRows, stoppedLine, toggleMember, withMention, type RoomPost,
+  readRoom, readRooms, refusalText, replyBar, replyLine, roomBots, roomProblem, roomRows, keptStop, stopMark, stoppedLine, toggleMember, withMention, type RoomPost,
 } from './rooms';
 
 const bots = [{ id: 'personal-assistant', name: 'ZenBot' }, { id: 'cw', name: 'Copywriter' }, { id: 'scout', name: 'Scout', closed: true }, { id: 'nar', name: 'Narrator', narrates: true }];
@@ -147,5 +147,23 @@ describe('room rules', () => {
   test('fixed wording', () => {
     expect(NOBODY_ANSWERS).toBe('No bot will answer this. Mention one with @.');
     expect(stoppedLine('Writer')).toBe('You stopped Writer.');
+  });
+});
+
+describe('the stopped line', () => {
+  const at = (over: Record<string, unknown> = {}) => readRoom({
+    id: 'r', conversation_id: 'c1', posts: [{ id: 'p1' }], open_turn: { speaker: 'cw', task_session: 's1' }, ...over,
+  })!;
+  const mark = stopMark(at(), 'Writer');
+
+  it('stays while the stopped turn closes and after it has', () => {
+    expect(keptStop(mark, at())).toBe(mark);
+    expect(keptStop(mark, at({ open_turn: null }))).toBe(mark);
+  });
+  it('goes with a new post, a new session or another conversation', () => {
+    expect(keptStop(mark, at({ posts: [{ id: 'p1' }, { id: 'p2' }] }))).toBeNull();
+    expect(keptStop(mark, at({ open_turn: { speaker: 'cw', task_session: 's2' } }))).toBeNull();
+    expect(keptStop(mark, at({ open_turn: null, conversation_id: 'c2' }))).toBeNull();
+    expect(keptStop(null, at())).toBeNull();
   });
 });

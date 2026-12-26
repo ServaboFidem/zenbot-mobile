@@ -203,6 +203,18 @@ export function formAnswer(room: Room, postId: string, formId: string): string |
 
 export const stoppedLine = (name: string): string => `You stopped ${name}.`;
 
+/** What the room was like when the owner stopped a turn. */
+export interface StopMark { session: string; name: string; conversation: string; posts: number }
+
+export const stopMark = (room: Room, name: string): StopMark =>
+  ({ session: room.session, name, conversation: room.conversation_id, posts: room.posts.length });
+
+/** The mark while its line still shows: the same conversation, no post added or gone, and no new session. Else null. */
+export function keptStop(mark: StopMark | null, room: Room): StopMark | null {
+  if (!mark || room.conversation_id !== mark.conversation || room.posts.length !== mark.posts) return null;
+  return !room.session || room.session === mark.session ? mark : null;
+}
+
 /** Home's rows: the first few rooms not archived, each with what is happening in it. */
 export function roomRows(
   rooms: Room[], bots: BotLike[], waiting: (session: string) => boolean, max = 5,
