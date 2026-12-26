@@ -13,7 +13,7 @@ import { COULD_NOT_OPEN, keepsRead, mustMakeCurrent, RECENT_LIMIT, type BotConve
 import { HttpError, Unreachable } from '@/lib/http';
 import { writeCache, readCache } from '@/lib/cache';
 import {
-  afterRead, apply, begin, finish, fromSession, oneAtATime, ownerOf, settle, started, streamEnd, toFollow, waitsAnew,
+  afterRead, apply, begin, finish, fromSession, isOver, oneAtATime, ownerOf, settle, started, streamEnd, toFollow, waitsAnew,
   type RunMap, type Running, type SessionBrief,
 } from '@/lib/sessions';
 import { followSession, type LedgerEvent } from '@/lib/sse';
@@ -60,8 +60,10 @@ interface ChatValue {
   /** Shows the computer's current conversation for the bot and answers it. During a switch for that bot it reads nothing
    *  and answers what is shown. */
   open(botId: string): Promise<Conversation | null>;
-  /** Makes a conversation current on the computer and shows it; null starts a new one. Answers whether it did. Never
-   *  throws. */
+  /** Reads the bot's list again and leaves what is shown alone. Never throws; on a failed read the list stays as it was. */
+  loadList(botId: string): Promise<void>;
+  /** Makes a conversation current on the computer and shows it; null starts a new one, and does nothing while a switch
+   *  for that bot is on its way. Answers whether it did. Never throws. */
   switchTo(botId: string, conversationId: string | null): Promise<boolean>;
   /** Opens a bot's thread; given a conversation, switches to it first, even when it is the one shown: the computer may
    *  have moved on to another, or a switch to another may be on its way. */
@@ -83,7 +85,8 @@ interface ChatValue {
   noticeFor(botId: string): string;
   clearError(botId: string): void;
   /** Called when a followed session has ended and its conversation is read again: the bot, its reply, the exchange's
-   *  outcome, whether it was sent from this phone, and whether that conversation is shown. Answers an unsubscribe. */
+   *  outcome, whether it was sent from this phone, and whether that conversation is shown (not while the owner is switching
+   *  away from it). Answers an unsubscribe. */
   onReplyFinished(fn: ReplyListener): () => void;
 }
 
@@ -192,6 +195,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return list;
   }, [load]);
 
+  const loadList = useCallback((botId: string) => readList(botId).then(() => {}, () => {}), [readList]);
+
   /** The one read a bot's queue runs. Calls that wait together share one read, so what it does is decided when it begins:
    *  it follows the computer's current conversation when any of them was `open`, else reads the shown one again. */
   const readConversation = useCallback(async (botId: string): Promise<Conversation | null> => {
@@ -273,6 +278,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [load, readList, setError, setNotice, show]);
 
   const switchTo = useCallback(async (botId: string, conversationId: string | null): Promise<boolean> => {
+    // New pressed twice makes one conversation. The ref is asked, not `switching`: the second press can come before a redraw.
+    if (conversationId === null && switches.current.has(botId)) return false;
     // a bot's switches go one after another, and after a send's, so the computer and the phone both end on the one asked
     // for last
     const before: Promise<unknown> = switches.current.get(botId) ?? sendMakes.current.get(botId) ?? Promise.resolve();
@@ -334,6 +341,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return record;
   }, [load, onScreen, open, put, readShown]);
 
+  /** Takes a bot's LOST_TOUCH line away, when it is still about this session. */
+  const clearLost = useCallback((botId: string, sessionId: string) => {
+    if (lostTouch.current.get(botId) !== sessionId) return;
+    lostTouch.current.delete(botId);
+    setErrors(m => (m[botId] === LOST_TOUCH ? { ...m, [botId]: '' } : m));
+  }, []);
+
   const follow = useCallback((r: Running) => {
     const { sessionId, botId } = r;
     // an answer that arrives after unmount must not open a stream nobody would close
@@ -345,10 +359,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const stream: Stream = { stop: () => {}, batch };
     streams.current.set(sessionId, stream); // before it opens, so two calls in a row open one
     updateRunning(m => begin(m, r));
-    if (lostTouch.current.get(botId) === sessionId) {
-      lostTouch.current.delete(botId);
-      setErrors(m => (m[botId] === LOST_TOUCH ? { ...m, [botId]: '' } : m));
-    }
+    clearLost(botId, sessionId);
 
     const end = (reason: unknown) => {
       stream.stop();
@@ -369,7 +380,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           if (!then().tell) return;
           const x = record?.exchanges.find(ex => ex.session_id === sessionId);
           if (!record || !x) return;
-          const shown = record.id === onScreen(botId);
+          // a switch on its way is about to take it off screen: a reading begun now would go on over the next one
+          const shown = record.id === onScreen(botId) && !switches.current.has(botId);
           for (const fn of replyListeners.current) fn(botId, x.reply, x.outcome, sentHere.current.has(sessionId), shown);
         })
         .catch(() => {})
@@ -393,11 +405,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         if (e.kind === 'end' || (e.kind === 'error' && e.data?.reason)) end(e.data?.reason);
       },
     });
-  }, [client, onScreen, readEnded, refreshApprovals, setError, updateRunning]);
+  }, [client, clearLost, onScreen, readEnded, refreshApprovals, setError, updateRunning]);
 
   const readSessions = useCallback(async (): Promise<SessionBrief[] | null> => {
     try {
       const known = botsNow.current.length ? botsNow.current : await loadBots();
+      const lost = [...lostTouch.current]; // before the read: a list asked for earlier cannot say how these stand
       const list = await load(c => c.request<SessionBrief[]>('GET', '/sessions'));
       if (!Array.isArray(list)) return null;
       updateRunning(m => settle(m, list));
@@ -406,11 +419,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       for (const s of found) follow(fromSession(s, Date.now()));
       // their messages are not in the conversations read before, which may not even be the current ones any more
       for (const botId of new Set(found.map(ownerOf))) open(botId).catch(() => {});
+      // One that finished while out of touch is not followed again, so its reply is read here. The line stays until that
+      // read lands; after a failed one, the next list tries again.
+      for (const [botId, sessionId] of lost) {
+        if (isOver(list, sessionId)) readShown(botId).then(() => clearLost(botId, sessionId), () => {});
+      }
       return list;
     } catch {
       return null; // the connection bar already says the computer cannot be reached
     }
-  }, [load, loadBots, follow, open, updateRunning]);
+  }, [load, loadBots, clearLost, follow, open, readShown, updateRunning]);
 
   const syncSessions = useCallback(() => oneRead(readSessions), [oneRead, readSessions]);
 
@@ -530,7 +548,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{
       bots, conversations, lists, recent, isSwitching: botId => switching.has(botId), running, sending,
-      loadBots, open, switchTo, openChat, loadRecent, send, syncSessions, stop, resume, retry, wrapUp,
+      loadBots, open, loadList, switchTo, openChat, loadRecent, send, syncSessions, stop, resume, retry, wrapUp,
       errorFor: botId => errors[botId] ?? '', noticeFor: botId => notices[botId] ?? '', clearError, onReplyFinished,
     }}>
       {children}

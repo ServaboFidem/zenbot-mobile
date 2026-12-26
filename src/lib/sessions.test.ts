@@ -1,7 +1,7 @@
 import { emptyLive } from './chat';
 import { HttpError, Unreachable } from './http';
 import {
-  actionFailure, afterRead, apply, begin, conversationStatus, elsewhere, finish, fromSession, NOT_PAUSED, oneAtATime, ownerOf, pauseActions, refusalFor,
+  actionFailure, afterRead, apply, begin, conversationStatus, elsewhere, finish, fromSession, isOver, NOT_PAUSED, oneAtATime, ownerOf, pauseActions, refusalFor,
   runningIn, sessionsIn, settle, started, statusOf, streamEnd, strip, toFollow, waitsAnew, type PauseAction, type SessionBrief,
 } from './sessions';
 
@@ -157,6 +157,17 @@ describe("a stream's end", () => {
   });
   it("leaves a newer stream's entry alone", () => {
     expect(afterRead(streamEnd(undefined), { following: true, ended: true })).toEqual({ tell: true, finish: false });
+  });
+});
+
+describe('a session the phone lost touch with', () => {
+  it('is over once the list has it in no active state, or not at all', () => {
+    expect(isOver([s({ state: 'done' })], 's1')).toBe(true);
+    expect(isOver([s({ id: 's2' })], 's1')).toBe(true);
+    expect(isOver([], 's1')).toBe(true);
+  });
+  it('is not over while it runs, waits on an approval or is paused', () => {
+    for (const state of ['running', 'waiting_approval', 'paused']) expect(isOver([s({ id: 's2', state: 'done' }), s({ state })], 's1')).toBe(false);
   });
 });
 

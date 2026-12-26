@@ -42,7 +42,7 @@ export default function Thread() {
   const botId = param || ASSISTANT_ID;
   const zen = botId === ASSISTANT_ID;
   const {
-    bots, conversations, lists, isSwitching, running, sending, errorFor, noticeFor, open, switchTo, send, syncSessions, stop, resume, retry, wrapUp,
+    bots, conversations, lists, isSwitching, running, sending, errorFor, noticeFor, open, loadList, switchTo, send, syncSessions, stop, resume, retry, wrapUp,
     clearError, loadBots,
   } = useChat();
   const { client, approvals, connection, showToast } = useApp();
@@ -74,11 +74,14 @@ export default function Thread() {
   const pausedCount = lives.filter(l => l.paused).length;
 
   useFocusEffect(useCallback(() => {
-    clearError(botId);
     open(botId).catch(() => {});
     syncSessions();
     if (!bots.length) loadBots().catch(() => {});
-  }, [botId, open, clearError, syncSessions, bots.length, loadBots]));
+  }, [botId, open, syncSessions, bots.length, loadBots]));
+
+  // The bot's error goes when the owner leaves, not when they come: a chat opened at a conversation that could not be
+  // opened says so here. Apart from the effect above, which runs again when the bots are read.
+  useFocusEffect(useCallback(() => () => clearError(botId), [botId, clearError]));
 
   // finds a task started on the computer while this thread is on screen
   useFocusEffect(useCallback(() => {
@@ -130,6 +133,7 @@ export default function Thread() {
   const pick = async (id: string | null) => {
     setPicking(false);
     if (id && id === convId) return;
+    stopSpeech(); // the reply being read, or about to be, is the last conversation's
     await switchTo(botId, id); // never rejects; the error line says when it could not be opened
     setRefusal(null);
     end.current.follow = true;
@@ -159,7 +163,7 @@ export default function Thread() {
             label={workingElsewhere ? 'Conversations, a reply is being made in another one' : 'Conversations'}
             onPress={() => {
               setPicking(true);
-              open(botId).catch(() => {}); // reads the list again
+              void loadList(botId); // the list only: `open` could move the thread to the computer's current conversation
             }} />
           {workingElsewhere && (
             <View pointerEvents="none" style={{ position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: t.brandText }} />

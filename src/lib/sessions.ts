@@ -146,6 +146,11 @@ export function afterRead(end: StreamEnd, now: { following: boolean; ended: bool
   };
 }
 
+/** Whether a session the phone lost touch with has finished since, by a list asked for after that. The computer may have
+ *  forgotten one that is over, so one the list does not name is over too. */
+export const isOver = (sessions: SessionBrief[], sessionId: string) =>
+  !sessions.some(s => s.id === sessionId && ACTIVE.has(s.state));
+
 const newestFirst = (map: RunMap) => Object.values(map).sort((a, b) => b.startedAt - a.startedAt);
 
 /** A bot's followed sessions in a conversation, newest first. One whose conversation is not known yet counts; with no
