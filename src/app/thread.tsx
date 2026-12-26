@@ -21,7 +21,7 @@ import {
   canRetry, emptyReplyNote, followsEnd, outcomeLabel, OVERRUN_NOTICE, routedNote, shownText, STOP_NOTE_HEADING,
   stepsSummary, stopNote, type Exchange, type Live,
 } from '@/lib/chat';
-import { blindLine, holdLine, MAX_FILES, NO_CAMERA, sendable, type Picked } from '@/lib/chatFiles';
+import { blindLine, holdLine, MAX_FILES, NO_CAMERA, sendable, UNREADABLE, type Picked } from '@/lib/chatFiles';
 import { canStartNew, NEW_NOTE, NEW_TITLE, pickerRows, shownTitle } from '@/lib/conversations';
 import {
   actionFailure, conversationStatus, elsewhere, pauseActions, refusalFor, runningIn, sessionsIn, statusOf, STILL_DOWN,
@@ -61,7 +61,7 @@ export default function Thread() {
   const [refusal, setRefusal] = useState<SessionRefusal | null>(null);
   const [picking, setPicking] = useState(false); // the Conversations sheet is open
   const [attaching, setAttaching] = useState(false); // the sheet that adds a file is open
-  const [noCamera, setNoCamera] = useState(false); // the owner refused the camera
+  const [attachLine, setAttachLine] = useState(''); // why a picker gave nothing: the camera refused, or it failed
   const { chips, add, remove, take } = useUploads();
   const scroll = useRef<ScrollViewInstance>(null);
   const end = useRef({ follow: true, y: 0 }); // whether new text scrolls the thread, and where it was scrolled to last
@@ -84,8 +84,9 @@ export default function Thread() {
   useFocusEffect(useCallback(() => {
     open(botId).catch(() => {});
     syncSessions();
-    if (!bots.length) loadBots().catch(() => {});
-  }, [botId, open, syncSessions, bots.length, loadBots]));
+    // read each time: the owner may have changed a bot's model, which the line about pictures goes by
+    loadBots().catch(() => {});
+  }, [botId, open, syncSessions, loadBots]));
 
   // The bot's error goes when the owner leaves, not when they come: a chat opened at a conversation that could not be
   // opened says so here. Apart from the effect above, which runs again when the bots are read.
@@ -157,10 +158,10 @@ export default function Thread() {
     setAttaching(false);
     try {
       const picked = await picker();
-      if (picked === 'denied') setNoCamera(true);
+      if (picked === 'denied') setAttachLine(NO_CAMERA);
       else add(picked);
     } catch {
-      // the device could not give the files: nothing is added
+      setAttachLine(UNREADABLE); // the device could not give the files: nothing is added
     }
   };
 
@@ -286,12 +287,12 @@ export default function Thread() {
 
         <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.canvas, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8) + 8, gap: 8 }}>
           {chips.length > 0 && <ChipRow chips={chips} onRemove={remove} />}
-          {noCamera && <T style={{ color: t.dangerText, fontSize: 13 }}>{NO_CAMERA}</T>}
+          {!!attachLine && <T style={{ color: t.dangerText, fontSize: 13 }}>{attachLine}</T>}
           {!!hold && <T muted style={{ fontSize: 13 }}>{hold}</T>}
           {!!blind && <T muted style={{ fontSize: 13 }}>{blind}</T>}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
             {/* usable while a reply is being made too: what is added then is sent after */}
-            <IconButton name="add" label="Add a file" onPress={() => { setNoCamera(false); setAttaching(true); }} />
+            <IconButton name="add" label="Add a file" onPress={() => { setAttachLine(''); setAttaching(true); }} />
             <TextInput
               value={draft}
               onChangeText={setDraft}

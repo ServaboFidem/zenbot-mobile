@@ -4,10 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
-  addChips, afterSend, chipRefused, chipUploaded, NOT_ADDED, removeChip, stillSendable, UNREADABLE, UPLOAD_TIMEOUT_MS,
+  addChips, afterSend, chipRefused, chipUploaded, NOT_ADDED, removeChip, stillSendable, TOO_LARGE, UNREADABLE, UPLOAD_TIMEOUT_MS,
   type Chip, type Picked,
 } from '@/lib/chatFiles';
-import { discard, prepare } from '@/lib/files';
+import { discard, prepare, TooLarge } from '@/lib/files';
 import { HttpError } from '@/lib/http';
 import { useApp } from './app';
 
@@ -67,8 +67,8 @@ export function useUploads(): Uploads {
     let prepared: Awaited<ReturnType<typeof prepare>>;
     try {
       prepared = await prepare(file);
-    } catch {
-      refuse(UNREADABLE);
+    } catch (e) {
+      refuse(e instanceof TooLarge ? TOO_LARGE : UNREADABLE);
       return;
     }
     try {

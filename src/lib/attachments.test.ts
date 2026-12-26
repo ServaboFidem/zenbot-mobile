@@ -1,5 +1,5 @@
 import {
-  CANT_GET, CANT_SAVE, CANT_SHOW, cacheName, downloadLine, fileTap, GETTING, GONE, isAttachmentPath, largePath, mimeFor, nextName, NO_APP,
+  CANT_GET, CANT_SAVE, CANT_SHOW, cacheName, cachePlace, downloadLine, fileTap, GETTING, GONE, isAttachmentPath, largePath, mimeFor, nextName, NO_APP,
   SAVED, tapFor, thumbPath, uploadPath, viewerFor, viewerForUpload, viewerRoute,
 } from './attachments';
 
@@ -26,6 +26,21 @@ test('cacheName', () => {
   expect(cacheName('Q3 report (final).pdf', 'file')).toBe('Q3 report _final_.pdf');
   // what follows a dot far from the end is not a suffix worth keeping
   expect(cacheName('a.' + 'b'.repeat(300), 'file')).toBe('a.' + 'b'.repeat(118));
+});
+
+test('cachePlace', () => {
+  const a = cachePlace('/conversations/c1/attachments/a1', 'report.md');
+  const b = cachePlace('/conversations/c1/attachments/a2', 'report.md');
+  expect(a.file).toBe('report.md');
+  expect(b.file).toBe('report.md');
+  expect(a.folder).not.toBe(b.folder);
+  expect(cachePlace('/conversations/c1/attachments/a1', 'report.md')).toEqual(a);
+  // a long path differs at its end, which must survive the length limit
+  const long = `/rooms/${'r'.repeat(200)}/attachments/`;
+  expect(cachePlace(`${long}a1`, 'x').folder).not.toBe(cachePlace(`${long}a2`, 'x').folder);
+  for (const place of [a, cachePlace('../..', '../.x'), cachePlace('', ''), cachePlace(`${long}a1`, '/etc/passwd')]) {
+    for (const part of [place.folder, place.file]) expect(part).toMatch(/^[^./\\][^/\\]*$/);
+  }
 });
 
 test('taps', () => {

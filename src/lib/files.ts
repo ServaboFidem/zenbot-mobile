@@ -7,8 +7,10 @@ import { ImageManipulator, SaveFormat, type ImageRef } from 'expo-image-manipula
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 
-import { cacheName, mimeFor, nextName } from './attachments';
-import { fitSize, JPEG_QUALITY, pickedKind, saveFormat, type Picked } from './chatFiles';
+import { cachePlace, mimeFor, nextName } from './attachments';
+import {
+  DOCUMENT_MAX, fitSize, JPEG_QUALITY, pickedKind, PICTURE_UPLOAD_MAX, saveFormat, type Picked,
+} from './chatFiles';
 import type { Client } from './http';
 
 // images only, and the untouched file: fitting it is `prepare`'s job
@@ -43,10 +45,20 @@ export async function pickFiles(): Promise<Picked[]> {
   return result.assets.map(a => ({ uri: a.uri, name: a.name, type: a.mimeType ?? '', size: a.size ?? 0 }));
 }
 
+/** `prepare` found the file over its limit: told apart from a file that cannot be read, to say the right sentence. */
+export class TooLarge extends Error {}
+
 /** The bytes to upload, as base64, with the cache copies it made removed by `cleanup`. Rejects when the file
- *  cannot be read or converted. The picker's own file is left alone: a picture chip still shows it. */
+ *  cannot be read or converted, with `TooLarge` when one sent unchanged is over its limit. The picker's own file is
+ *  left alone: a picture chip still shows it. */
 export async function prepare(f: Picked): Promise<{ data: string; cleanup(): void }> {
-  if (pickedKind(f) !== 'convert') return { data: await new File(f.uri).base64(), cleanup: () => {} };
+  const kind = pickedKind(f);
+  if (kind !== 'convert') {
+    const file = new File(f.uri);
+    // a picker may give no size, which `precheck` lets through: ask the file before reading it whole
+    if (file.size > (kind === 'asis' ? PICTURE_UPLOAD_MAX : DOCUMENT_MAX)) throw new TooLarge();
+    return { data: await file.base64(), cleanup: () => {} };
+  }
 
   const context = ImageManipulator.manipulate(f.uri);
   const images: ImageRef[] = [];
@@ -88,10 +100,11 @@ export function discard(uri: string): void {
 /** Downloads `path` from the computer into the cache as `name` and answers the file's uri. Rejects as
  *  `Client.download` does. */
 export async function fetchToCache(client: Client, path: string, name: string): Promise<string> {
-  const folder = new Directory(Paths.cache, 'attachments');
+  const place = cachePlace(path, name);
+  const folder = new Directory(Paths.cache, 'attachments', place.folder);
   folder.create({ intermediates: true, idempotent: true });
-  // the download overwrites a file already there (`downloadFile` asks for that)
-  const file = new File(folder, cacheName(name, 'file'));
+  // the download overwrites a file already there (`downloadFile` asks for that): the same file, fetched before
+  const file = new File(folder, place.file);
   await client.download(path, file.uri);
   return file.uri;
 }

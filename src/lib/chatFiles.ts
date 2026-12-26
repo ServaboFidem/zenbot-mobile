@@ -51,9 +51,11 @@ function typeOf(f: Picked): string {
 export function pickedKind(f: Picked): Kind | null {
   const type = typeOf(f);
   const end = suffix(f.name);
-  const picture = type ? PICTURE_TYPES.get(type) : PICTURE_SUFFIXES[end];
-  if (picture) return picture;
+  // it may be animated, whatever it is named
   if (type === 'image/gif') return null;
+  // some providers spell a picture's type their own way (`image/jpg`, `image/x-png`): the suffix says what it is
+  const picture = PICTURE_TYPES.get(type) ?? (!type || type.startsWith('image/') ? PICTURE_SUFFIXES[end] : undefined);
+  if (picture) return picture;
   return DOCUMENT_SUFFIXES.includes(end) ? 'document' : null;
 }
 
@@ -85,7 +87,8 @@ export function uploadName(f: Picked): string {
 /** A PNG stays one, so that a screenshot's text and transparency survive; every other picture becomes a JPEG. */
 export function saveFormat(f: Picked): 'png' | 'jpeg' {
   const type = typeOf(f);
-  return (type ? type === 'image/png' : suffix(f.name) === '.png') ? 'png' : 'jpeg';
+  // as `pickedKind`: a type not in the table leaves it to the suffix
+  return (PICTURE_TYPES.has(type) ? type === 'image/png' : suffix(f.name) === '.png') ? 'png' : 'jpeg';
 }
 
 /** The size to fit a picture to, or null when neither side is over FIT_SIDE (or the size is unknown). */

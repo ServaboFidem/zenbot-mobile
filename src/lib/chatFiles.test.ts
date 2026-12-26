@@ -168,3 +168,13 @@ test('sizeLabel', () => {
   expect(sizeLabel(2048)).toBe('2 KB');
   expect(sizeLabel(1_258_291)).toBe('1.2 MB');
 });
+
+test('a picture type a provider spells its own way goes by the suffix', () => {
+  expect(pickedKind(pic({ name: 'photo.jpg', type: 'image/jpg' }))).toBe('convert');
+  const png = pic({ name: 'a.png', type: 'image/x-png' });
+  expect(pickedKind(png)).toBe('convert');
+  expect(saveFormat(png)).toBe('png');
+  expect(uploadName(png)).toBe('a.png');
+  expect(pickedKind(pic({ name: 'a.bmp', type: 'image/bmp' }))).toBeNull();
+  expect(pickedKind(pic({ name: 'a.jpg', type: 'image/gif' }))).toBeNull();
+});

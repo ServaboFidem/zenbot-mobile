@@ -35,6 +35,13 @@ export function cacheName(name: string, fallback: string): string {
   return safe.slice(0, NAME_MAX - end.length) + end;
 }
 
+/** Where a fetched file goes in the cache: a folder for each path on the computer, so that two files of one name do
+ *  not overwrite each other, and the file's own name inside it. */
+export function cachePlace(path: string, name: string): { folder: string; file: string } {
+  // the end of the path, as that is where two long ones differ and `cacheName` cuts a long name before its suffix
+  return { folder: cacheName(path.slice(-NAME_MAX), 'file'), file: cacheName(name, 'file') };
+}
+
 /** The `n`th name for a file whose own name is taken: `a.pdf` gives `a (2).pdf`. */
 export function nextName(name: string, n: number): string {
   // a leading dot starts a name, not a suffix

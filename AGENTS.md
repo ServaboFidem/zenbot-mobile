@@ -47,20 +47,22 @@ contract this app is built against. The design the app follows is the Claude Des
 - **Attachments.** The plus beside a thread's message box adds files: Take a photo (the phone's camera app), Photos
   (Android's photo picker) or Files (its file picker). Each shows as a chip that is uploading, ready, or refused with
   its sentence, and can be removed. The rules are the desktop's: 10 files and 4 pictures a message; PNG, JPEG, WebP,
-  `.csv`, `.docx`, `.epub`, `.json`, `.markdown`, `.md`, `.pdf`, `.pptx`, `.text`, `.txt` and `.xlsx`; a document up
-  to 20,000,000 bytes. The phone also takes HEIC and HEIF, which it converts, and refuses a GIF. Before uploading, it
-  fits a picture inside 2048 px a side and saves it as JPEG (a PNG stays PNG; a WebP is sent as it is, up to
-  50,000,000 bytes); a picture with no name is `photo.jpg`, or `photo.png` for a PNG. Send waits while a chip uploads
-  or more than 4 pictures are ready, and a message may be files with no text, which to ZenBot goes straight to it
-  without routing. When a ready picture's bot is not known to see pictures (`sees_images`), a line says so; it does
+  `.csv`, `.docx`, `.epub`, `.json`, `.markdown`, `.md`, `.pdf`, `.pptx`, `.text`, `.txt` and `.xlsx`; a document up to
+  20,000,000 bytes (read from the file when the picker gives no size). The phone also takes HEIC and HEIF, which it
+  converts, and refuses a GIF; a picture type it does not know, such as `image/jpg`, goes by the file's suffix. Before
+  uploading, it fits a picture inside 2048 px a side and saves it as JPEG (a PNG stays PNG; a WebP is sent as it is, up
+  to 50,000,000 bytes); a picture with no name is `photo.jpg`, or `photo.png` for a PNG. Send waits while a chip
+  uploads or more than 4 pictures are ready, and a message may be files with no text, which to ZenBot goes straight to
+  it without routing. When a ready picture's bot is not known to see pictures (`sees_images`), a line says so; it does
   not stop the send. A send that fails keeps the chips. Retry on a failed exchange sends that exchange's own files, not
-  the chips. Chips belong to the open thread screen: they stay across a switch of conversation and go when it closes.
-  A picture the owner sent shows as a thumbnail in their bubble, any other file as its name. A picture, the owner's or
-  a bot's, opens full screen: pinch to 5x, drag, double tap, Share and Save to phone. A tap on another file offers
-  Open, Share and Save to phone; these fetch it to the app's cache first. Save to phone asks for a folder every time
-  and never replaces a file: a taken name is saved as `name (2).ext`, up to `(9)`. A save that fails says "Can't save
-  the file there. Try another folder." Rooms have the same viewer and the same three actions on a bot's attachment.
-  Pages and designs stay closed.
+  the chips. Chips belong to the open thread screen: they stay across a switch of conversation and go when it closes. A
+  picture the owner sent shows as a thumbnail in their bubble, any other file as its name. A picture, the owner's or a
+  bot's, opens full screen: pinch to 5x, drag, double tap, Share and Save to phone. A tap on another file offers Open,
+  Share and Save to phone; these fetch it to the app's cache first, in a folder of its own for each file on the
+  computer, so two of one name don't overwrite each other. Save to phone asks for a folder every time and never
+  replaces a file: a taken name is saved as `name (2).ext`, up to `(9)`. A save that fails says "Can't save the file
+  there. Try another folder." Rooms have the same viewer and the same three actions on a bot's attachment. Pages and
+  designs stay closed.
 
 - **Events.** The computer's calendar, as an Agenda (days with events, from today) and a Day view (a time grid). Open
   an event for its detail; Edit and Delete work only when the computer can be reached and the harness says the event
@@ -88,12 +90,11 @@ contract this app is built against. The design the app follows is the Claude Des
 - **Rooms.** The rooms on the computer, the most recently active first: members, topic, "Led by ZenBot" and who is
   working; archived rooms below behind Show. A room shows its current conversation's posts (the user's as bubbles, a
   bot's as a chat reply with its attachments, which open as in a thread), "<bot> is working…" while a turn runs (no
-  step-by-step activity), an
-  approval card when that turn waits on one, and a Post box with a chip per member that adds `@<bot id>`. It is read
-  every 2 s while a bot works and every 10 s otherwise. The menu switches or starts a conversation, edits the members
-  (2 to 6 bots), archives or unarchives, and deletes after a confirmation (not while a bot works). New room takes a
-  name and bots and opens the room. A message to ZenBot that it hands to a room opens that room, and a running session
-  on Home that belongs to a room opens the room.
+  step-by-step activity), an approval card when that turn waits on one, and a Post box with a chip per member that adds
+  `@<bot id>`. It is read every 2 s while a bot works and every 10 s otherwise. The menu switches or starts a
+  conversation, edits the members (2 to 6 bots), archives or unarchives, and deletes after a confirmation (not while a
+  bot works). New room takes a name and bots and opens the room. A message to ZenBot that it hands to a room opens that
+  room, and a running session on Home that belongs to a room opens the room.
 - **Music.** Two tabs. This week: the music librarian's newest weekly digest, a card per album with its cover, the
   librarian's reason, two tracks to start with and what it is like on your shelf; Listen (YouTube Music), Want it (the
   Discogs wantlist, through the computer), Pass and I own this, and Undo. Opening it marks the digest read. Sonos: pick a
@@ -185,7 +186,7 @@ Run typecheck, lint and tests before calling any change done.
 | `src/state/speech.tsx` | `SpeechProvider`, `useSpeech`: one `Speaker` (`src/lib/speaker.ts`) fed the app's state (the approvals, the bots' names, the screen shown, the app going to the background), the voice's download and removal, the speech switches, `say`, `stop`, `playBriefing`, `setViewingBot`. Inside `ChatProvider`, which tells it when a followed reply has ended and whether its message was sent from this phone (`onReplyFinished`). |
 | `src/state/uploads.ts` | `useUploads`, the thread screen's chips: uploads one at a time, removing (and deleting on the computer), holding a send's ids while it is on its way, and dropping the rest when the screen closes. |
 | `modules/phonon/` | A local Expo module (Android only): `PhononModule.kt` (load, speak through an `AudioTrack`, stop, `quiet`, `sha256`; one thread owns every Phonon call), `Cpu.kt` (the dotprod and fp16 check, `CpuTest`), `PhononTTS.kt` (xn-ptts's JNA wrapper), the prebuilt `libptts_ffi.so` for arm64-v8a and x86_64 in `jniLibs/` (built by `scripts/build-phonon.sh`; commit, flags and hashes in `PHONON.md`), and `index.ts`, which elsewhere (iOS, jest) answers not available. |
-| `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, the conversation shown for each bot (`conversations`), each bot's list of them (`lists`), the newest across bots (`recent`, read by `loadRecent`), `open`, `loadList` (the list only), `switchTo`, `openChat`, `isSwitching`, every reply being made (`running`, one `expo/fetch` stream a session), `syncSessions`, `send`, `stop`, `resume`, `retry`, `wrapUp` (`send` takes upload ids), and each bot's error and notice lines (`errorFor`, `noticeFor`). It lives above the screens so replies keep being followed when a thread is left. |
+| `src/state/chat.tsx` | `ChatProvider`, `useChat`: bots, the conversation shown for each bot (`conversations`), each bot's list of them (`lists`), the newest across bots (`recent`, read by `loadRecent`), `open`, `loadList` (the list only), `switchTo`, `openChat`, `isSwitching`, every reply being made (`running`, one `expo/fetch` stream a session), `syncSessions`, `send` (takes upload ids), `stop`, `resume`, `retry`, `wrapUp`, and each bot's error and notice lines (`errorFor`, `noticeFor`). It lives above the screens so replies keep being followed when a thread is left. |
 | `src/lib/` | Pure modules, each with a test where it has logic (the device-side `files.ts` and `fileDownload.ts` have none): `chatFiles.ts` (the file rules, their sentences and the chips; a port of the desktop's `src/gui/chat-files.js` plus the phone's rules), `attachments.ts` (what a tap does, the routes, safe file names and types, which paths the viewer may fetch), `zoom.ts` (where a zoomed picture sits), `files.ts` (the camera and the pickers, fitting and converting a picture, download to the cache, open, share, save: every call into those packages), `http.ts` (the one client), `sse.ts` (the event stream), `pairing.ts`, `approvals.ts`, `chat.ts` (folding events into a live reply, an exchange's outcome notes), `sessions.ts` (which sessions are followed and which belong to the conversation shown, what a stream's end means, a pause's buttons and why one was refused, a session's status word, the working strip's line), `conversations.ts` (what a conversation is called, the rows of the Conversations sheet and of Recent, when the shown one must be made current before a send, the chat a running session opens), `batch.ts` (gathering stream tokens between redraws), `markdown.ts`, `question-form.ts`, `auth.ts` (secure storage), `cache.ts` (AsyncStorage), `theme.ts` (design tokens), `time.ts`, `icon-paths.ts` (generated); the calendar's: `dates.ts` (UTC instants plus tz, wall time to instant and back with `Intl`, the request body; a port of the desktop's `src/gui/events/dates.js`), `calendar.ts` (the routes' paths, which events show on which day, the agenda's rows), `dayLayout.ts` (the Day view's columns for overlapping events), `editor.ts` (the editor's fields, checks and the body it sends), `outbox.ts` (held events in AsyncStorage), `flush.ts` (sending held events: look first, then send, never twice); discovery's: `discover.ts` (the times sent when a listing is added, how a listing's time and place read, the link rule, the FindLocal credit, watching a scout run, filtering the pool; a port of the desktop's `src/gui/events/discover.js` and `all-events.js`); `phones.ts` (the paired phones and the reach line, their dates), `knowledge.ts` (facts: grouping, search, where each came from), `briefings.ts` (the briefing's status, schedule words, the computer's checks and the one-time-a-day line editing; in part a port of the desktop's `briefings.js`), `notices.ts` (the text reminders' and morning digest's lines), `speakerSettings.ts` (Sonos and Wi-Fi speaker settings), `dream.ts` (dreaming's status and rules), `skillsPanel.ts` (SkillTuner's lines and the attach rules after an Approve, a port in part of the desktop's `skilltuner.js`), `calendarPanel.ts` (the Google calendars brought in), `ledger.ts` (the entries and their one-line data), `about.ts` (the `/health` lines), `music.ts` (the digest's cards, the Listen link, the want notes), `sonos.ts` (speakers into groups, the Favorites search, the volume step under the limit; in part a port of the desktop's `sonos-panel.js`), `rooms.ts` (reading a room, the floor line, member picks and their checks, the computer's refusals in the phone's words, adding a mention), `routines.ts` (the schedule in words, the card lines, the editor's checks and body, a bot's skills; in part a port of the desktop's `routine-schedule.js`); speech's: `speech.ts` (a reply as words to say, approval lines, the queue, when the briefing is due), `speaker.ts` (the `Speaker`: what is said, in what order, and when), `speechPrefs.ts` (the switches and the date the briefing last played on its own, per computer, outside the cache's prefix), `voice.ts` (the four pinned files, their download from the computer and checks), `fileDownload.ts` (expo-file-system: downloads and file operations). |
 | `src/components/` | `ui.tsx` (the building blocks: `T`, `Screen`, `Card`, `Button`, `BackHeader`...), `overlays.tsx`, `HoldToApprove.tsx`, `Markdown.tsx`, `QuestionFormCard.tsx`, `Icon.tsx`, `names.ts`, `DayView.tsx` (the Day grid), `Sheet.tsx` (`ConfirmSheet`, the bottom confirm for delete, discard, back and "Did you sign up?"; `ChoiceSheet`, a bottom list of choices, with optional icons), `AttachmentView.tsx` (a reply's attachment in chat and rooms: a picture that opens in the viewer, a file with its actions, a closed card for a page or a design), `ChipRow.tsx` (the chips), `SentFiles.tsx` (the owner's files in their bubble), `FileActions.tsx` (Open, Share and Save to phone, and their lines), `ForYou.tsx` and `AllEvents.tsx` (the two discovery tabs), `MusicWeek.tsx` and `SonosPanel.tsx` (Music's tabs); `Underline` in `ui.tsx` is the tab strip Events and Music share. |
 | `scripts/build-icons.mjs` | Writes `src/lib/icon-paths.ts` from `@fluentui/svg-icons` (a dev dependency; the output is committed). |
@@ -248,7 +249,7 @@ Imports use the `@/` alias for `src/`.
 - **The picture viewer fetches only attachment and upload paths** (`isAttachmentPath`). Any app can open it with a link
   of its own, and another path could send the bearer to another host. Keep the check on everything it fetches.
 - **Files.** A file from a bot is written only to the app's cache and to a folder the owner picks, under a name made
-  safe by `cacheName`, and Save never replaces a file there. Open and Share pass the type worked out from the suffix
+  safe by `cacheName` (in the cache, inside a folder per source: `cachePlace`), and Save never replaces a file there. Open and Share pass the type worked out from the suffix
   (`mimeFor`). Keep the limits and sentences in `chatFiles.ts` equal to the desktop's and the harness's.
 - **A send's files.** The chips and the draft clear only when `send` calls `onTaken`: `send` also resolves when nothing
   was sent. A file removed while the send waits does not go, and an id a send has taken is not deleted while it is on
