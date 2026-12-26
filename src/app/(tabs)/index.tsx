@@ -10,12 +10,13 @@ import { Card, Dot, Enso, LinkButton, SectionLabel, T } from '@/components/ui';
 import { describe } from '@/lib/approvals';
 import { GETTING_BRIEFING } from '@/lib/speech';
 import { readCache, writeCache } from '@/lib/cache';
+import { chatTarget } from '@/lib/conversations';
 import { machineOf } from '@/lib/pairing';
 import { ACTIVE, type SessionBrief } from '@/lib/sessions';
 import { ago, longDay } from '@/lib/time';
 import { useTheme } from '@/lib/theme';
 import { useApp, usePending } from '@/state/app';
-import { useChat } from '@/state/chat';
+import { chattable, useChat } from '@/state/chat';
 import { useSpeech } from '@/state/speech';
 
 interface AgendaEvent { title: string; time: string; all_day: boolean; start: string }
@@ -28,7 +29,7 @@ export default function HomeScreen() {
   const t = useTheme();
   const { pairing, connection, load } = useApp();
   const pending = usePending();
-  const { bots, loadBots, syncSessions } = useChat();
+  const { bots, loadBots, syncSessions, openChat } = useChat();
   const speech = useSpeech();
   const [home, setHome] = useState<Home>({ agenda: null, weather: '', sessions: [] });
   const [refreshing, setRefreshing] = useState(false);
@@ -63,6 +64,13 @@ export default function HomeScreen() {
     const timer = setInterval(() => refresh().catch(() => {}), EVERY_MS);
     return () => clearInterval(timer);
   }, [refresh, bots.length, loadBots]));
+
+  const openSession = (s: SessionBrief) => {
+    if (s.room_id) return router.push({ pathname: '/rooms/[id]', params: { id: s.room_id } });
+    const target = chatTarget(s, id => bots.some(b => b.id === id && chattable(b)));
+    if (target) return openChat(target.botId, target.conversationId);
+    router.push({ pathname: '/thread', params: { bot: s.bot_id } });
+  };
 
   const first = pending[0];
   const running = home.sessions.filter(s => ACTIVE.has(s.state));
@@ -121,9 +129,7 @@ export default function HomeScreen() {
             <Card>
               {running.map((s, i) => (
                 <Pressable key={s.id} accessibilityRole="button"
-                  onPress={() => (s.room_id
-                    ? router.push({ pathname: '/rooms/[id]', params: { id: s.room_id } })
-                    : router.push({ pathname: '/thread', params: { bot: s.bot_id } }))}
+                  onPress={() => openSession(s)}
                   style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderTopWidth: i ? 1 : 0, borderTopColor: t.line }}>
                   <Icon name="clock" color={t.brandText} />
                   <View style={{ flex: 1 }}>

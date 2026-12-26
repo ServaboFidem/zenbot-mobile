@@ -56,11 +56,11 @@ export function Toast() {
 /** Shown above the tab bar while any followed task runs: what is going on, and the chat a tap opens. */
 export function WorkingStrip() {
   const t = useTheme();
-  const { running, bots } = useChat();
+  const { running, bots, openChat } = useChat();
   const shown = strip(running, id => (id === ASSISTANT_ID ? 'ZenBot' : bots.find(b => b.id === id)?.name ?? id));
   if (!shown) return null;
   return (
-    <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/thread', params: { bot: shown.botId } })}
+    <Pressable accessibilityRole="button" onPress={() => openChat(shown.botId, shown.conversationId || null)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, marginBottom: 6, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, backgroundColor: t.brandTint }}>
       <Ring color={t.brandText} />
       <Text style={{ flex: 1, fontSize: 14, color: t.ink }} numberOfLines={1}>

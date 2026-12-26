@@ -6,24 +6,31 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Icon } from '@/components/Icon';
 import { MainScreen } from '@/components/overlays';
 import { BotTile, Card, Enso, IconButton, SectionLabel, T } from '@/components/ui';
+import { recentRows } from '@/lib/conversations';
 import { useTheme } from '@/lib/theme';
-import { usePending } from '@/state/app';
+import { useApp, usePending } from '@/state/app';
 import { ASSISTANT_ID, chattable, useChat } from '@/state/chat';
 
 export default function ChatList() {
   const t = useTheme();
-  const { bots, loadBots, conversations, open, syncSessions } = useChat();
+  const { bots, loadBots, conversations, open, syncSessions, recent, loadRecent, openChat } = useChat();
+  const { connection } = useApp();
   const pending = usePending();
   const [refreshing, setRefreshing] = useState(false);
 
   const refresh = useCallback(async () => {
-    await Promise.allSettled([loadBots(), open(ASSISTANT_ID), syncSessions()]);
-  }, [loadBots, open, syncSessions]);
+    await Promise.allSettled([loadBots(), open(ASSISTANT_ID), syncSessions(), loadRecent()]);
+  }, [loadBots, open, syncSessions, loadRecent]);
   useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
   const zen = conversations[ASSISTANT_ID];
   const last = zen?.exchanges.filter(x => x.reply && x.outcome !== 'routed').at(-1);
   const others = bots.filter(b => b.id !== ASSISTANT_ID && chattable(b));
+  const rows = recentRows(recent, id => {
+    const b = bots.find(x => x.id === id);
+    return b && chattable(b) ? (id === ASSISTANT_ID ? 'ZenBot' : b.name) : null;
+  });
+  const offline = connection === 'unreachable';
   const go = (bot: string) => router.push({ pathname: '/thread', params: { bot } });
 
   return (
@@ -67,6 +74,27 @@ export default function ChatList() {
                   </Pressable>
                 );
               })}
+            </Card>
+          </View>
+        )}
+
+        {rows.length > 0 && (
+          <View style={{ gap: 8 }}>
+            <SectionLabel>Recent</SectionLabel>
+            <Card>
+              {rows.map((row, i) => (
+                <Pressable key={row.key} accessibilityRole="button" disabled={offline} onPress={() => openChat(row.botId, row.conversationId)}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: i ? 1 : 0, borderTopColor: t.line, opacity: offline ? 0.45 : 1 }}>
+                  {row.botId === ASSISTANT_ID
+                    ? <Enso size={36} plate={40} />
+                    : <BotTile name={bots.find(b => b.id === row.botId)?.name ?? row.botId} />}
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <T style={{ fontWeight: '600' }} numberOfLines={1}>{row.title}</T>
+                    <T muted style={{ fontSize: 14 }} numberOfLines={1}>{row.meta}</T>
+                  </View>
+                  <Icon name="chevron_right" size={16} color={t.ink} />
+                </Pressable>
+              ))}
             </Card>
           </View>
         )}
