@@ -6,7 +6,7 @@ export const CANT_SPEAK = "This phone can't make speech.";
 export const GETTING_BRIEFING = "Getting this morning's briefing…";
 export const SPOKEN_MAX = 4000;
 
-export type Source = 'reply' | 'briefing' | 'approval' | 'sample';
+export type Source = 'reply' | 'room' | 'briefing' | 'approval' | 'sample';
 export interface Utterance { id: string; source: Source; text: string }
 
 const ENDS = /[.!?:;…]$/;
@@ -76,6 +76,17 @@ export function plainForSpeech(markdown: string): string {
   return cut(text);
 }
 
+/** Prefixes a spoken reply with "<Bot> says. " for narrator-style attribution. */
+export function narratedBy(botName: string, text: string): string {
+  const clean = text.trim();
+  const who = botName.trim();
+  if (!clean) return '';
+  if (!who) return clean;
+  const prefix = `${who} says`;
+  if (clean.toLowerCase().startsWith(prefix.toLowerCase())) return clean;
+  return `${prefix}. ${clean}`;
+}
+
 /** What an approval is said as: the bot's name and what it wants, never its title, command or arguments. */
 export function approvalLine(botName: string, what: string): string {
   return `${botName} ${what}`;
@@ -91,22 +102,36 @@ export function approvalsLine(lines: string[]): string {
 export interface Queue { now: Utterance | null; waiting: Utterance[] }
 
 /** A reply, the briefing or a sample replaces what plays and drops what waits; an approval waits behind what plays,
- *  or starts when nothing does. `stopFirst`: what plays must be stopped before `start` is spoken. */
+ *  or starts when nothing does. Room turns queue behind an active room turn so multi-bot replies are spoken in order.
+ *  `stopFirst`: what plays must be stopped before `start` is spoken. */
 export function enqueue(q: Queue, u: Utterance): { q: Queue; start: Utterance | null; stopFirst: boolean } {
   if (u.source === 'approval') {
     if (q.now) return { q: { now: q.now, waiting: [...q.waiting, u] }, start: null, stopFirst: false };
     return { q: { now: u, waiting: [] }, start: u, stopFirst: false };
   }
+  if (u.source === 'room' && q.now?.source === 'room') {
+    return { q: { now: q.now, waiting: [...q.waiting, u] }, start: null, stopFirst: false };
+  }
   return { q: { now: u, waiting: [] }, start: u, stopFirst: q.now !== null };
 }
 
-/** After `id` ended: the waiting approvals as one utterance, or idle. An end for anything but `now` changes nothing. */
+/** After `id` ended: the next queued room turn, or the waiting approvals as one utterance, or idle. An end for
+ *  anything but `now` changes nothing. */
 export function finished(q: Queue, id: string): { q: Queue; start: Utterance | null } {
   if (!q.now || q.now.id !== id) return { q, start: null };
   if (!q.waiting.length) return { q: { now: null, waiting: [] }, start: null };
-  const last = q.waiting[q.waiting.length - 1];
-  const start: Utterance = { id: last.id, source: 'approval', text: approvalsLine(q.waiting.map(w => w.text)) };
-  return { q: { now: start, waiting: [] }, start };
+  const [first, ...rest] = q.waiting;
+  if (first.source === 'room') {
+    return { q: { now: first, waiting: rest }, start: first };
+  }
+  const approvals = q.waiting.filter(w => w.source === 'approval');
+  const others = q.waiting.filter(w => w.source !== 'approval');
+  if (approvals.length) {
+    const last = approvals[approvals.length - 1];
+    const start: Utterance = { id: last.id, source: 'approval', text: approvalsLine(approvals.map(w => w.text)) };
+    return { q: { now: start, waiting: others }, start };
+  }
+  return { q: { now: first, waiting: rest }, start: first };
 }
 
 /** A late answer (a narration, the briefing's words) may start only if nothing newer was asked for since. */

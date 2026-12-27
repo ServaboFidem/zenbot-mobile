@@ -8,6 +8,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CopyButton } from '@/components/CopyButton';
+import { ConversationDock } from '@/components/ConversationDock';
 import { Icon } from '@/components/Icon';
 import { AttachmentView } from '@/components/AttachmentView';
 import { ChipRow } from '@/components/ChipRow';
@@ -37,6 +38,7 @@ import { useTheme } from '@/lib/theme';
 import { describe } from '@/lib/approvals';
 import { useApp } from '@/state/app';
 import { ASSISTANT_ID, useChat, type SendOptions } from '@/state/chat';
+import { useConversationMode } from '@/state/conversationMode';
 import { useSpeech } from '@/state/speech';
 import { useUploads } from '@/state/uploads';
 
@@ -54,11 +56,10 @@ export default function Thread() {
   } = useChat();
   const { client, approvals, connection, load, showToast } = useApp();
   const speech = useSpeech();
-  const { setViewingBot, stop: stopSpeech } = speech;
+  const { setViewingBot, setConversationBot, stop: stopSpeech } = speech;
   const canRead = speech.available && speech.voice.state === 'ready';
   const reading = speech.prefs.readReplies;
   const [draft, setDraft] = useState('');
-  const [newTopic, setNewTopic] = useState(false);
   // why an action on a session was refused: kept here, not in the paused card, which goes once the sessions are read again
   const [refusal, setRefusal] = useState<SessionRefusal | null>(null);
   const [picking, setPicking] = useState(false); // the Conversations sheet is open
@@ -133,12 +134,11 @@ export default function Thread() {
     let taken = false;
     try {
       await send(botId, sent, {
-        newTopic: zen && newTopic, uploads: files.ids, fileNames: files.names, still: files.still,
+        uploads: files.ids, fileNames: files.names, still: files.still,
         // only here: `send` also resolves when nothing was sent, and then the draft and the files stay
         onTaken: () => {
           taken = true;
           setDraft(d => (d === sent ? '' : d)); // what was typed while it was on its way stays
-          setNewTopic(false);
           files.done(true);
         },
       });
@@ -153,15 +153,24 @@ export default function Thread() {
    *  under it stay. */
   const sendApart = async (text: string, opts: SendOptions) => {
     beforeSend();
-    // New topic is about the next message written: a form's answer takes it, one sent again does not
-    const answer = !!opts.answersTo;
     try {
-      await send(botId, text, { newTopic: answer && zen && newTopic, ...opts });
-      if (answer) setNewTopic(false);
+      await send(botId, text, opts);
     } catch {
       // the error line shows under the thread
     }
   };
+
+  const convo = useConversationMode({
+    busy: !!live || sending === botId || opening,
+    waitingApproval: !!live?.live.approvalId,
+    onTranscript: text => sendApart(text, {}),
+    onExit: () => setConversationBot(null),
+  });
+
+  useEffect(() => {
+    setConversationBot(convo.active ? botId : null);
+    return () => setConversationBot(null);
+  }, [convo.active, botId, setConversationBot]);
 
   /** Runs one of the pickers from the sheet. */
   const attach = async (picker: () => Promise<Picked[] | 'denied'>) => {
@@ -264,13 +273,6 @@ export default function Thread() {
             color={reading ? t.brandText : t.muted}
             onPress={() => speech.setPref('readReplies', !reading).catch(() => {})} />
         )}
-        {zen && (
-          <Pressable accessibilityRole="switch" accessibilityState={{ checked: newTopic }} onPress={() => setNewTopic(v => !v)}
-            accessibilityHint="The next message starts a new room instead of continuing a matching one"
-            style={{ height: 36, paddingHorizontal: 12, borderRadius: 18, borderWidth: 1, borderColor: newTopic ? t.brandFill : t.border, backgroundColor: newTopic ? t.brandFill : t.surface, justifyContent: 'center' }}>
-            <Text style={{ fontSize: 13, color: newTopic ? t.onFill : t.ink }}>New topic</Text>
-          </Pressable>
-        )}
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -320,30 +322,54 @@ export default function Thread() {
         </ScrollView>
 
         <View style={{ borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.canvas, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8) + 8, gap: 8 }}>
-          {chips.length > 0 && <ChipRow chips={chips} onRemove={remove} />}
-          {!!attachLine && <T style={{ color: t.dangerText, fontSize: 13 }}>{attachLine}</T>}
-          {!!hold && <T muted style={{ fontSize: 13 }}>{hold}</T>}
-          {!!blind && <T muted style={{ fontSize: 13 }}>{blind}</T>}
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-            {/* usable while a reply is being made too: what is added then is sent after */}
-            <IconButton name="add" label="Add a file" onPress={() => { setAttachLine(''); setAttaching(true); }} />
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              multiline
-              placeholder={`Message ${name}`}
-              placeholderTextColor={t.muted}
-              accessibilityLabel={`Message ${name}`}
-              style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }}
+          {convo.active ? (
+            <ConversationDock
+              phase={convo.phase}
+              speakerName={name}
+              error={convo.error}
+              lastHeard={convo.lastHeard}
+              muted={convo.muted}
+              onToggleMute={convo.toggleMute}
+              onInterrupt={convo.interrupt}
+              onExit={convo.exit}
             />
-            {live && !opening ? (
-              <IconButton name="stop_filled" label="Stop" onPress={() => void act(live.sessionId, 'stop')} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
-            ) : (
-              <IconButton name="send_filled" label="Send" disabled={!canSend} color={canSend ? t.onFill : t.muted}
-                onPress={() => void submit()}
-                style={{ backgroundColor: canSend ? t.brandFill : t.surfaceSubtle }} />
-            )}
-          </View>
+          ) : (
+            <>
+              {chips.length > 0 && <ChipRow chips={chips} onRemove={remove} />}
+              {!!attachLine && <T style={{ color: t.dangerText, fontSize: 13 }}>{attachLine}</T>}
+              {!!hold && <T muted style={{ fontSize: 13 }}>{hold}</T>}
+              {!!blind && <T muted style={{ fontSize: 13 }}>{blind}</T>}
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+                {/* usable while a reply is being made too: what is added then is sent after */}
+                <IconButton name="add" label="Add a file" onPress={() => { setAttachLine(''); setAttaching(true); }} />
+                <TextInput
+                  value={draft}
+                  onChangeText={setDraft}
+                  multiline
+                  placeholder={`Message ${name}`}
+                  placeholderTextColor={t.muted}
+                  accessibilityLabel={`Message ${name}`}
+                  style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }}
+                />
+                {convo.supported && !draft.trim() && !chips.length && !(live && !opening) && (
+                  <IconButton
+                    name="mic"
+                    label="Start conversation mode"
+                    color={convo.ready ? t.ink : t.muted}
+                    onPress={() => void convo.enter()}
+                    style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }}
+                  />
+                )}
+                {live && !opening ? (
+                  <IconButton name="stop_filled" label="Stop" onPress={() => void act(live.sessionId, 'stop')} style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }} />
+                ) : (
+                  <IconButton name="send_filled" label="Send" disabled={!canSend} color={canSend ? t.onFill : t.muted}
+                    onPress={() => void submit()}
+                    style={{ backgroundColor: canSend ? t.brandFill : t.surfaceSubtle }} />
+                )}
+              </View>
+            </>
+          )}
         </View>
       </KeyboardAvoidingView>
 

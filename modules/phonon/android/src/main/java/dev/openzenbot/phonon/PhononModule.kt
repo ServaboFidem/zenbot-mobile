@@ -209,9 +209,20 @@ class PhononModule : Module() {
       }
       if (gen == generation) {
         out.stop() // in stream mode stop() plays out what was written
-        val deadline = System.currentTimeMillis() + written * 1000 / RATE + 2_000
-        while (gen == generation && out.playbackHeadPosition < written && System.currentTimeMillis() < deadline) {
+        var lastPos = out.playbackHeadPosition.toLong() and 0xffffffffL
+        val remaining = maxOf(0L, written - lastPos)
+        val deadline = System.currentTimeMillis() + remaining * 1000 / RATE + 500
+        var stalledMs = 0L
+        while (gen == generation && lastPos < written && System.currentTimeMillis() < deadline) {
           Thread.sleep(20)
+          val pos = out.playbackHeadPosition.toLong() and 0xffffffffL
+          if (pos > lastPos) {
+            lastPos = pos
+            stalledMs = 0L
+          } else {
+            stalledMs += 20L
+            if (stalledMs >= 160L) break
+          }
         }
       }
       emit(id, if (gen == generation) "done" else "stopped")

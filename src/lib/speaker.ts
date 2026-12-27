@@ -7,7 +7,7 @@
 import { describe, newlyPending, type Approval } from './approvals';
 import { HttpError, SignedOut, Unreachable, type Client } from './http';
 import {
-  approvalLine, briefingDate, briefingDue, enqueue, finished, isCurrent, plainForSpeech, shouldReadReply,
+  approvalLine, briefingDate, briefingDue, enqueue, finished, isCurrent, narratedBy, plainForSpeech, shouldReadReply,
   type Queue, type Source, type Today, type Utterance,
 } from './speech';
 import { DEFAULT_PREFS, type SpeechPrefs } from './speechPrefs';
@@ -62,7 +62,10 @@ export class Speaker {
   private knownApprovals: Approval[] | null = null;
   private checking = false;
   private viewingBot: string | null = null;
+  private conversationBot: string | null = null;
   private narrating = 0; // the token of a reply's narration on its way, 0 when none
+  private roomEpoch = 0;
+  private roomChain: Promise<void> = Promise.resolve();
   private listeners = new Set<() => void>();
   private sub: { remove(): void };
 
@@ -102,11 +105,11 @@ export class Speaker {
     return this.available && this.voiceReady && this.foreground;
   }
 
-  /** A reply, the briefing or a sample replaces what plays; an approval waits behind it. Every ask but an
-   *  approval's makes any slow answer still on its way stale. */
+  /** A reply, the briefing or a sample replaces what plays; an approval waits behind it. Room turns queue behind
+   *  an active room turn. Every ask except approval/room makes any slow answer still on its way stale. */
   say(source: Source, text: string) {
     if (!this.canSpeak() || !text.trim()) return;
-    if (source !== 'approval') this.latest += 1;
+    if (source !== 'approval' && source !== 'room') this.latest += 1;
     const u: Utterance = { id: `${source}-${++this.seq}`, source, text };
     const r = enqueue(this.q, u);
     this.q = r.q;
@@ -120,25 +123,55 @@ export class Speaker {
     if (this.speaking === 'reply' || (this.narrating && this.narrating === this.latest)) this.stop();
   }
 
-  /** A reply that just finished. Read aloud only with the switch on, its chat on screen and the message sent from this
-   *  phone: in the Narrator's words, else the phone's own plain text; not if something newer was asked meanwhile. */
-  async replyFinished(botId: string, reply: string, outcome: string, startedHere: boolean): Promise<void> {
+  /** Marks a 1-to-1 thread as actively in Conversation Mode (replies are always narrated with "<Bot> says."). */
+  setConversationBot(id: string | null) {
+    this.conversationBot = id;
+  }
+
+  private async narrateText(reply: string): Promise<string> {
+    const client = this.client;
+    if (!client) return plainForSpeech(reply);
+    try {
+      const r = await client.request<{ text?: string }>('POST', '/speech/narrate', { text: reply.slice(0, NARRATE_MAX) },
+        { timeoutMs: NARRATE_TIMEOUT_MS });
+      return typeof r?.text === 'string' && r.text.trim() ? r.text : plainForSpeech(reply);
+    } catch {
+      return plainForSpeech(reply);
+    }
+  }
+
+  /** A reply that just finished. Read aloud with the switch on (or while in Conversation Mode on this bot), its chat
+   *  on screen and the message sent from this phone: in the Narrator's words, else the phone's own plain text. */
+  async replyFinished(botId: string, reply: string, outcome: string, startedHere: boolean, speakerName?: string): Promise<void> {
     const client = this.client;
     if (!client || outcome !== 'done' || !reply.trim() || !this.canSpeak()) return;
-    if (!shouldReadReply({ on: this.prefs.readReplies, viewingBot: this.viewingBot, botId, startedHere })) return;
+    const inConversation = this.conversationBot === botId;
+    if (!inConversation && !shouldReadReply({ on: this.prefs.readReplies, viewingBot: this.viewingBot, botId, startedHere })) return;
+    if (inConversation && this.viewingBot !== botId) return;
     const token = this.take();
     this.narrating = token;
     let text: string;
     try {
-      const r = await client.request<{ text?: string }>('POST', '/speech/narrate', { text: reply.slice(0, NARRATE_MAX) },
-        { timeoutMs: NARRATE_TIMEOUT_MS });
-      text = typeof r?.text === 'string' && r.text.trim() ? r.text : plainForSpeech(reply);
-    } catch {
-      text = plainForSpeech(reply);
+      text = await this.narrateText(reply);
     } finally {
       if (this.narrating === token) this.narrating = 0;
     }
+    if (inConversation && speakerName) text = narratedBy(speakerName, text);
     if (isCurrent(token, this.latest)) this.say('reply', text);
+  }
+
+  /** Narrate and queue a Room post in arrival order, prefixed with "<Bot> says.". */
+  speakRoomPost(speakerName: string, reply: string): Promise<void> {
+    if (!reply.trim() || !this.canSpeak()) return Promise.resolve();
+    const epoch = this.roomEpoch;
+    const job = this.roomChain.then(async () => {
+      if (epoch !== this.roomEpoch || !this.canSpeak()) return;
+      const text = narratedBy(speakerName, await this.narrateText(reply));
+      if (epoch !== this.roomEpoch || !this.canSpeak() || !text) return;
+      this.say('room', text);
+    });
+    this.roomChain = job.catch(() => {});
+    return job;
   }
 
   /** A token for a slow answer: `isCurrent(token, speaker.current())` once it lands. */
@@ -153,6 +186,7 @@ export class Speaker {
 
   stop() {
     this.latest += 1;
+    this.roomEpoch += 1;
     this.q = IDLE;
     this.deps.phonon.stop();
     this.speaking = null;

@@ -10,6 +10,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AttachmentView } from '@/components/AttachmentView';
+import { ConversationDock } from '@/components/ConversationDock';
 import { CopyButton } from '@/components/CopyButton';
 import { Icon } from '@/components/Icon';
 import { LiveView, type Acted } from '@/components/LiveView';
@@ -21,6 +22,7 @@ import { OFFLINE } from '@/components/settings';
 import { BotTile, IconButton, T } from '@/components/ui';
 import { describe, pendingOf } from '@/lib/approvals';
 import { emptyLive, followsEnd, shownText } from '@/lib/chat';
+import { newRoomBotPosts } from '@/lib/conversationMode';
 import { HttpError, SignedOut, Unreachable } from '@/lib/http';
 import {
   NOBODY_ANSWERS, POLL_BUSY_MS, POLL_IDLE_MS, answerers, closedNote, conversationLabel, fallbackApproval, floorLine, formAnswer,
@@ -33,7 +35,9 @@ import { pauseActions, type PauseAction } from '@/lib/sessions';
 import { useTheme } from '@/lib/theme';
 import { useApp } from '@/state/app';
 import { useChat } from '@/state/chat';
+import { useConversationMode } from '@/state/conversationMode';
 import { useRoomTurn } from '@/state/roomTurn';
+import { useSpeech } from '@/state/speech';
 
 const sentenceOf = (e: unknown, fallback: string): string =>
   e instanceof Unreachable ? OFFLINE : e instanceof HttpError && e.detail ? refusalText(e.detail) : fallback;
@@ -46,7 +50,10 @@ export default function RoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { load, connection, approvals, client, showToast } = useApp();
   const { bots, loadBots } = useChat();
+  const speech = useSpeech();
   const [room, setRoom] = useState<Room | null>(null);
+  const [lastSpokenBot, setLastSpokenBot] = useState('');
+  const seenPosts = useRef<Set<string>>(new Set());
   const [gone, setGone] = useState(false);
   const [problem, setProblem] = useState('');
   const [error, setError] = useState('');
@@ -199,6 +206,39 @@ export default function RoomScreen() {
   useEffect(() => { end.current.follow = true; }, [room?.conversation_id]);
   useEffect(() => { toEnd(); }, [room?.conversation_id, count, working, textLength, shown?.steps.length, shown?.approvalId, shown?.paused, phase]);
 
+  const convo = useConversationMode({
+    busy: working || posting,
+    waitingApproval: !!shown?.approvalId,
+    onTranscript: async text => {
+      if (!online) return;
+      try {
+        await post(text, replyTo?.id ?? null);
+        setReplyId(null);
+      } catch {
+        // error line shows above the dock
+      }
+    },
+  });
+
+  const startConversation = async () => {
+    seenPosts.current = new Set((room?.posts ?? []).map(p => p.id));
+    setLastSpokenBot('');
+    await convo.enter();
+  };
+
+  useEffect(() => {
+    if (!convo.active || !room) return;
+    const fresh = newRoomBotPosts(seenPosts.current, room.posts);
+    if (!fresh.length) return;
+    for (const p of fresh) {
+      seenPosts.current.add(p.id);
+      const who = nameOf(bots, p.author);
+      setLastSpokenBot(who);
+      const text = postText(p, room.lead);
+      if (text.trim()) void speech.speakRoomPost(who, text);
+    }
+  }, [convo.active, room, bots, speech]);
+
   const onTurn = async (key: PauseAction): Promise<Acted> => {
     const mark = key === 'stop' && room ? stopMark(room, speaker) : null;
     const did = await turnAction(key);
@@ -291,29 +331,53 @@ export default function RoomScreen() {
                 )}
               </View>
             )}
-            {!working && <T muted style={{ fontSize: 12 }}>{floorLine(room, bots)}</T>}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
-              {room.members.map(m => (
-                <Pressable key={m} accessibilityRole="button" accessibilityLabel={`Mention ${nameOf(bots, m)}`} onPress={() => setDraft(d => withMention(d, m))}
-                  style={{ height: 30, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, justifyContent: 'center' }}>
-                  <Text style={{ fontSize: 13, color: t.ink }}>{`@${nameOf(bots, m)}`}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            {!!replyTo && (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <T muted style={{ flex: 1, fontSize: 13 }} numberOfLines={1}>{replyBar(bots, replyTo)}</T>
-                <IconButton name="dismiss" label="Cancel reply" size={36} color={t.muted} onPress={() => setReplyId(null)} />
-              </View>
+            {convo.active ? (
+              <ConversationDock
+                phase={convo.phase}
+                speakerName={speaker || lastSpokenBot || room.name}
+                error={convo.error}
+                lastHeard={convo.lastHeard}
+                muted={convo.muted}
+                onToggleMute={convo.toggleMute}
+                onInterrupt={convo.interrupt}
+                onExit={convo.exit}
+              />
+            ) : (
+              <>
+                {!working && <T muted style={{ fontSize: 12 }}>{floorLine(room, bots)}</T>}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
+                  {room.members.map(m => (
+                    <Pressable key={m} accessibilityRole="button" accessibilityLabel={`Mention ${nameOf(bots, m)}`} onPress={() => setDraft(d => withMention(d, m))}
+                      style={{ height: 30, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, justifyContent: 'center' }}>
+                      <Text style={{ fontSize: 13, color: t.ink }}>{`@${nameOf(bots, m)}`}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+                {!!replyTo && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <T muted style={{ flex: 1, fontSize: 13 }} numberOfLines={1}>{replyBar(bots, replyTo)}</T>
+                    <IconButton name="dismiss" label="Cancel reply" size={36} color={t.muted} onPress={() => setReplyId(null)} />
+                  </View>
+                )}
+                {nobody && <Text accessibilityLiveRegion="polite" style={{ color: t.muted, fontSize: 13 }}>{NOBODY_ANSWERS}</Text>}
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+                  <TextInput value={draft} onChangeText={setDraft} multiline placeholder={`Post to ${room.name}`} placeholderTextColor={t.muted}
+                    accessibilityLabel={`Post to ${room.name}`}
+                    style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }} />
+                  {convo.supported && !draft.trim() && (
+                    <IconButton
+                      name="mic"
+                      label="Start conversation mode"
+                      color={convo.ready ? t.ink : t.muted}
+                      onPress={() => void startConversation()}
+                      style={{ borderWidth: 1, borderColor: t.border, backgroundColor: t.surface }}
+                    />
+                  )}
+                  <IconButton name="send_filled" label="Post" color={draft.trim() && online ? t.onFill : t.muted}
+                    onPress={() => void submit()} style={{ backgroundColor: draft.trim() && online ? t.brandFill : t.surfaceSubtle }} />
+                </View>
+              </>
             )}
-            {nobody && <Text accessibilityLiveRegion="polite" style={{ color: t.muted, fontSize: 13 }}>{NOBODY_ANSWERS}</Text>}
-            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-              <TextInput value={draft} onChangeText={setDraft} multiline placeholder={`Post to ${room.name}`} placeholderTextColor={t.muted}
-                accessibilityLabel={`Post to ${room.name}`}
-                style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, color: t.ink, fontSize: 16 }} />
-              <IconButton name="send_filled" label="Post" color={draft.trim() && online ? t.onFill : t.muted}
-                onPress={() => void submit()} style={{ backgroundColor: draft.trim() && online ? t.brandFill : t.surfaceSubtle }} />
-            </View>
           </View>
         )}
       </KeyboardAvoidingView>

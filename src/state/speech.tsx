@@ -5,6 +5,7 @@ import { AppState as RNAppState, type AppStateStatus } from 'react-native';
 import { usePathname } from 'expo-router';
 
 import * as Phonon from '../../modules/phonon';
+import * as VoiceInput from '../../modules/voice-input';
 import { botName } from '@/components/names';
 import { fileOps } from '@/lib/fileDownload';
 import { Speaker } from '@/lib/speaker';
@@ -13,13 +14,17 @@ import {
   DEFAULT_PREFS, briefingPlayedOn, loadSpeechPrefs, saveSpeechPrefs, setBriefingPlayed, type SpeechPrefs,
 } from '@/lib/speechPrefs';
 import { checkVoice, downloadVoice as fetchVoice, modelDir, removeVoice as deleteVoice, type Cancel, type VoiceDeps, type VoiceState } from '@/lib/voice';
+import { checkStt, downloadStt as fetchStt, removeStt as deleteStt, sttModelDir } from '@/lib/voiceInput';
 import type { Client } from '@/lib/http';
 import { useApp } from './app';
 import { useChat } from './chat';
 
 interface SpeechValue {
   available: boolean;
+  sttAvailable: boolean;
   voice: VoiceState;
+  stt: VoiceState;
+  sttDir: string;
   prefs: SpeechPrefs;
   setPref<K extends keyof SpeechPrefs>(k: K, v: SpeechPrefs[K]): Promise<void>;
   speaking: Source | null;
@@ -27,11 +32,17 @@ interface SpeechValue {
   downloadVoice(): void;
   cancelDownload(): void;
   removeVoice(): Promise<void>;
+  downloadStt(): void;
+  cancelSttDownload(): void;
+  removeStt(): Promise<void>;
   say(source: Source, text: string): void;
+  speakRoomPost(speakerName: string, reply: string): Promise<void>;
   stop(): void;
   playBriefing(): Promise<void>;
   /** The bot whose chat is on screen, or null when none is. */
   setViewingBot(id: string | null): void;
+  /** The bot currently in Conversation Mode, or null when not in Conversation Mode. */
+  setConversationBot(id: string | null): void;
 }
 
 const Ctx = createContext<SpeechValue | null>(null);
@@ -61,12 +72,17 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
   const [prefs, setPrefs] = useState<SpeechPrefs>(DEFAULT_PREFS);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [voice, setVoice] = useState<VoiceState>(ABSENT);
+  const [stt, setStt] = useState<VoiceState>(ABSENT);
   const [openedAt, setOpenedAt] = useState(0); // bumped on each return to the app
   const cancel = useRef<{ c: Cancel; ctrl: AbortController } | null>(null);
+  const sttCancel = useRef<{ c: Cancel; ctrl: AbortController } | null>(null);
+  const sttAvailable = VoiceInput.available();
+  const sttDir = sttModelDir(fileOps.root);
 
   useEffect(() => speaker.subscribe(() => setSnap({ speaking: speaker.speaking, busy: speaker.busy })), [speaker]);
   useEffect(() => () => {
     cancel.current?.ctrl.abort();
+    sttCancel.current?.ctrl.abort();
     speaker.destroy();
   }, [speaker]);
 
@@ -88,6 +104,16 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
     }).catch(() => {});
     return () => { live = false; };
   }, [speaker, client]);
+
+  useEffect(() => {
+    if (!sttAvailable || !client) return;
+    let live = true;
+    checkStt(voiceDeps(client)).then(ok => {
+      if (!live) return;
+      setStt(v => (v.state === 'downloading' ? v : ok ? { state: 'ready', done: 0, error: '' } : ABSENT));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [sttAvailable, client]);
 
   useEffect(() => { speaker.setClient(status === 'ready' ? client : null); }, [speaker, status, client]);
 
@@ -113,8 +139,8 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
   }, [speaker, approvals, approvalsCheckedAt, bots, pathname]);
 
   useEffect(() => onReplyFinished((botId, reply, outcome, startedHere, shown) => {
-    speaker.replyFinished(botId, reply, outcome, startedHere && shown).catch(() => {});
-  }), [speaker, onReplyFinished]);
+    speaker.replyFinished(botId, reply, outcome, startedHere && shown, botName(bots, botId)).catch(() => {});
+  }), [speaker, onReplyFinished, bots]);
 
   const setPref = useCallback(async <K extends keyof SpeechPrefs>(k: K, v: SpeechPrefs[K]) => {
     const next = { ...speaker.prefs, [k]: v };
@@ -146,15 +172,40 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
     setVoice(ABSENT);
   }, [client, speaker]);
 
+  const downloadStt = useCallback(() => {
+    if (!client || sttCancel.current) return;
+    const ctrl = new AbortController();
+    const c: Cancel = { cancelled: false, abort: ctrl.signal };
+    sttCancel.current = { c, ctrl };
+    fetchStt(voiceDeps(client), setStt, c).finally(() => { sttCancel.current = null; });
+  }, [client]);
+
+  const cancelSttDownload = useCallback(() => {
+    if (!sttCancel.current) return;
+    sttCancel.current.c.cancelled = true;
+    sttCancel.current.ctrl.abort();
+  }, []);
+
+  const removeStt = useCallback(async () => {
+    if (!client) return;
+    await VoiceInput.unload().catch(() => {});
+    await deleteStt(voiceDeps(client));
+    setStt(ABSENT);
+  }, [client]);
+
   const value: SpeechValue = {
     available: speaker.available,
-    voice, prefs, setPref,
+    sttAvailable,
+    voice, stt, sttDir, prefs, setPref,
     speaking: snap.speaking, busy: snap.busy,
     downloadVoice, cancelDownload, removeVoice,
+    downloadStt, cancelSttDownload, removeStt,
     say: (source, text) => speaker.say(source, text),
+    speakRoomPost: (name, reply) => speaker.speakRoomPost(name, reply),
     stop: () => speaker.stop(),
     playBriefing: () => speaker.playBriefing(),
     setViewingBot: id => speaker.setViewingBot(id),
+    setConversationBot: id => speaker.setConversationBot(id),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

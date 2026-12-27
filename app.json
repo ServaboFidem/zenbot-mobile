@@ -9,6 +9,9 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "dev.openzenbot.mobile",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/images/android-icon-foreground.png"

@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.openzenbot'
+version = '1.0.0'
+
+android {
+  namespace "dev.openzenbot.voiceinput"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+
+dependencies {
+  // sherpa-onnx Android AAR (downloaded by `node scripts/fetch-sherpa-onnx.mjs` into libs/)
+  implementation fileTree(dir: 'libs', include: ['*.aar'])
+  testImplementation 'junit:junit:4.13.2'
+}

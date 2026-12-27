@@ -10,6 +10,7 @@ import { BackHeader, Button, T } from '@/components/ui';
 import { CANT_SPEAK } from '@/lib/speech';
 import { useTheme } from '@/lib/theme';
 import { voiceLine } from '@/lib/voice';
+import { sttLine } from '@/lib/voiceInput';
 import { useApp } from '@/state/app';
 import { useSpeech } from '@/state/speech';
 
@@ -21,9 +22,13 @@ export default function Voice() {
   const s = useSpeech();
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [confirmingStt, setConfirmingStt] = useState(false);
+  const [removingStt, setRemovingStt] = useState(false);
   const online = connection === 'online';
   const v = s.voice;
   const ready = v.state === 'ready';
+  const stt = s.stt;
+  const sttReady = stt.state === 'ready';
 
   return (
     <MainScreen>
@@ -52,6 +57,22 @@ export default function Voice() {
                 )}
               </View>
             </Section>
+            {s.sttAvailable && (
+              <Section title="Conversation mode">
+                <T muted>Hands-free two-way chat runs speech recognition and voice detection on this phone.</T>
+                <T style={stt.state === 'failed' && stt.error ? { color: t.dangerText } : undefined}>{sttLine(stt)}</T>
+                {!online && stt.state !== 'ready' && <T muted>{OFFLINE}</T>}
+                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                  {stt.state === 'downloading' ? (
+                    <Button label="Cancel" kind="outline" height={40} onPress={s.cancelSttDownload} />
+                  ) : sttReady ? (
+                    <Button label="Remove" icon="delete" kind="outline" height={40} onPress={() => setConfirmingStt(true)} />
+                  ) : (
+                    <Button label="Download" height={40} disabled={!online} onPress={s.downloadStt} />
+                  )}
+                </View>
+              </Section>
+            )}
             <Section title="Read aloud">
               <SwitchRow label="Read replies aloud" value={s.prefs.readReplies} onChange={x => void s.setPref('readReplies', x)}
                 note="In the chat you are looking at, for messages you send from this phone." />
@@ -73,6 +94,15 @@ export default function Voice() {
           await s.removeVoice().catch(() => {});
           setRemoving(false);
           setConfirming(false);
+        }} />
+      <ConfirmSheet visible={confirmingStt} title="Remove speech recognition from this phone?"
+        body="You can download it again from your computer." confirm="Remove" busy={removingStt}
+        onCancel={() => setConfirmingStt(false)}
+        onConfirm={async () => {
+          setRemovingStt(true);
+          await s.removeStt().catch(() => {});
+          setRemovingStt(false);
+          setConfirmingStt(false);
         }} />
     </MainScreen>
   );
