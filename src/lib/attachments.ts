@@ -91,3 +91,9 @@ const ATTACHMENT_PATH = new RegExp(`^/(?:uploads/${ID}|(?:conversations|rooms)/$
 /** Whether the viewer may fetch `path`. Any app on the phone can open the viewer with a link of its own, and a path
  *  such as `@other.host/x` after the computer's name would send the phone's credential to that host. */
 export const isAttachmentPath = (path: string) => ATTACHMENT_PATH.test(path);
+
+const CAMERA_PATH = new RegExp(`^/unifi/cameras/${ID}/snapshot\\?high_quality=(?:true|false)&t=\\d+$`);
+
+/** A UniFi camera's picture (`cameraPath` in `unifi.ts`): shown only. Each fetch of it takes a new picture, so Share
+ *  and Save would hand over another one than the one on screen. */
+export const isCameraPath = (path: string) => CAMERA_PATH.test(path);

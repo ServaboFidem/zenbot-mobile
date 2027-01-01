@@ -1,5 +1,5 @@
 // The root: the app's state, then one stack whose screens depend on where this phone stands: not paired, just
-// paired, signed out, or ready. Over the ready screens sit the banner, the toast and the full-screen system states.
+// paired, signed out, or ready. Over the ready screens sit the banners, the toast and the full-screen system states.
 import { Stack, router } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ApprovalBanner, StartingScreen, Toast, UnreachableScreen } from '@/components/overlays';
+import { Banners, StartingScreen, Toast, UnreachableScreen } from '@/components/overlays';
 import { useTheme } from '@/lib/theme';
 import { machineOf } from '@/lib/pairing';
 import { AppProvider, useApp } from '@/state/app';
@@ -15,6 +15,7 @@ import { CalendarProvider } from '@/state/calendar';
 import { DiscoverProvider } from '@/state/discover';
 import { ChatProvider } from '@/state/chat';
 import { SpeechProvider } from '@/state/speech';
+import { UnifiProvider } from '@/state/unifi';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -57,6 +58,7 @@ function Root() {
           <Stack.Screen name="discover/[id]" />
           <Stack.Screen name="knowledge" />
           <Stack.Screen name="music" />
+          <Stack.Screen name="unifi" />
           <Stack.Screen name="routines/index" />
           <Stack.Screen name="routines/edit" />
           <Stack.Screen name="rooms/index" />
@@ -70,6 +72,7 @@ function Root() {
           <Stack.Screen name="settings/speakers" />
           <Stack.Screen name="settings/memory" />
           <Stack.Screen name="settings/skills" />
+          <Stack.Screen name="settings/refinements" />
           <Stack.Screen name="settings/calendar" />
           <Stack.Screen name="settings/ledger" />
           <Stack.Screen name="settings/about" />
@@ -80,13 +83,13 @@ function Root() {
           {connection === 'starting' ? <StartingScreen /> : <UnreachableScreen machine={pairing ? machineOf(pairing.host) : 'your computer'} />}
         </View>
       )}
-      {ready && !blocking && <ApprovalBanner />}
+      {ready && !blocking && <Banners />}
       <Toast />
     </View>
   );
 }
 
-/** Chat, speech and calendar state belong to one pairing: a new or forgotten pairing starts them afresh, and its stream
+/** Chat, speech, calendar and UniFi state belong to one pairing: a new or forgotten pairing starts them afresh, and its stream
  *  stops. Speech sits inside chat: it names an approval's bot from the chat's bots list. */
 function PairedChat() {
   const { pairing } = useApp();
@@ -96,7 +99,9 @@ function PairedChat() {
       <SpeechProvider key={key}>
         <CalendarProvider key={key}>
           <DiscoverProvider key={key}>
-            <Root />
+            <UnifiProvider key={key}>
+              <Root />
+            </UnifiProvider>
           </DiscoverProvider>
         </CalendarProvider>
       </SpeechProvider>

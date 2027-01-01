@@ -35,7 +35,7 @@ export interface Room {
   posts: RoomPost[];
 }
 
-export interface BotLike { id: string; name: string; closed?: boolean; narrates?: boolean; tunes_skills?: boolean }
+export interface BotLike { id: string; name: string; closed?: boolean; narrates?: boolean; tunes_skills?: boolean; tunes_prompts?: boolean }
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 6;
@@ -90,8 +90,8 @@ export function floorLine(room: Room, bots: BotLike[]): string {
   return 'The floor is open';
 }
 
-/** The bots that may be in a room: the computer refuses closed bots, the Narrator and SkillTuner. */
-export const roomBots = <B extends BotLike>(bots: B[]): B[] => bots.filter(b => !b.closed && !b.narrates && !b.tunes_skills);
+/** The bots that may be in a room: the computer refuses closed bots, the Narrator, SkillTuner and PromptTuner. */
+export const roomBots = <B extends BotLike>(bots: B[]): B[] => bots.filter(b => !b.closed && !b.narrates && !b.tunes_skills && !b.tunes_prompts);
 
 /** Ticking a bot on or off; never more than MAX_MEMBERS. */
 export function toggleMember(members: string[], id: string): string[] {

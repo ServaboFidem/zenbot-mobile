@@ -2,6 +2,7 @@
 // session's live events (GET /sessions/{id}/events). Pure, so it tests without a phone.
 
 import type { LedgerEvent } from './sse';
+import { NETWORK_ENGINEER_ID } from './unifi';
 
 export interface Attachment {
   id: string;
@@ -76,9 +77,10 @@ export const emptyLive = (): Live => ({
 /** What the reply reads as now: the step being written, else the last whole one. */
 export const shownText = (live: Live) => live.stream || live.text;
 
-/** A bot the phone can chat with: not one that is asked directly by the harness, closed, or a design studio. */
-export const chattable = (b: { narrates?: boolean; tunes_skills?: boolean; tunes_prompts?: boolean; closed?: boolean; studio?: boolean }) =>
-  !b.narrates && !b.tunes_skills && !b.tunes_prompts && !b.closed && !b.studio;
+/** A bot the phone can chat with: not one that is asked directly by the harness, closed, or a design studio.
+ *  NetworkEngineer is closed to other bots and rooms, but the owner talks to it, as on the desktop. */
+export const chattable = (b: { id?: string; narrates?: boolean; tunes_skills?: boolean; tunes_prompts?: boolean; closed?: boolean; studio?: boolean }) =>
+  !b.narrates && !b.tunes_skills && !b.tunes_prompts && (!b.closed || b.id === NETWORK_ENGINEER_ID) && !b.studio;
 
 /** One line for a tool call's arguments: its first string argument, else its keys. Shown in full, wrapped. */
 export function argLine(args: unknown): string {
@@ -148,6 +150,13 @@ const NAMES: Record<string, string> = {
   delegate: 'handed work to a coding agent',
   recall: 'searched memory',
   remember: 'saved to memory',
+  memory_search: 'searched memory',
+  calendar_list: 'listed your calendars',
+  calendar_events: 'read your calendar',
+  unifi_status: 'checked your network',
+  unifi_cameras: 'listed your cameras',
+  unifi_recent_events: 'read the UniFi alerts',
+  unifi_doorbell_history: 'read the doorbell history',
 };
 
 /** "3 steps · ran a command, files.read_file, …" */

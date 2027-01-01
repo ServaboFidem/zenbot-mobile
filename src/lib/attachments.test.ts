@@ -1,7 +1,8 @@
 import {
-  CANT_GET, CANT_SAVE, CANT_SHOW, cacheName, cachePlace, downloadLine, fileTap, GETTING, GONE, isAttachmentPath, largePath, mimeFor, nextName, NO_APP,
+  CANT_GET, CANT_SAVE, CANT_SHOW, cacheName, cachePlace, downloadLine, fileTap, GETTING, GONE, isAttachmentPath, isCameraPath, largePath, mimeFor, nextName, NO_APP,
   SAVED, tapFor, thumbPath, uploadPath, viewerFor, viewerForUpload, viewerRoute,
 } from './attachments';
+import { cameraPath } from './unifi';
 
 test('sentences', () => {
   expect([GETTING, CANT_GET, GONE, NO_APP, SAVED, CANT_SAVE, CANT_SHOW]).toEqual([
@@ -81,6 +82,18 @@ test('isAttachmentPath', () => {
   }
   // dots inside a longer id are only dots
   for (const path of ['/uploads/a..b', '/uploads/...', '/uploads/.a']) expect(isAttachmentPath(path)).toBe(true);
+});
+
+test('isCameraPath', () => {
+  for (const path of [cameraPath('66ab01', 1767261600000), cameraPath('a b/c', 5, true)]) {
+    expect(isCameraPath(path)).toBe(true);
+    expect(isAttachmentPath(path)).toBe(false); // Share and Save stay closed to it
+  }
+  for (const path of ['@evil.example/unifi/cameras/a/snapshot?high_quality=true&t=1', '/unifi/cameras/../snapshot?high_quality=true&t=1',
+    '/unifi/cameras/%2e%2e/snapshot?high_quality=true&t=1', '/unifi/cameras/a/b/snapshot?high_quality=true&t=1', '/unifi/cameras/a/snapshot',
+    '/unifi/cameras/a/snapshot?high_quality=true&t=1&x=2', '/unifi/settings', '/uploads/a']) {
+    expect(isCameraPath(path)).toBe(false);
+  }
 });
 
 test('downloadLine', () => {

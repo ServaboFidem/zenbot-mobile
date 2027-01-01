@@ -8,7 +8,7 @@ import {
 describe('skills', () => {
   const bots = readBots([
     { id: 'zen', name: 'ZenBot', skills: ['a'] }, { id: 'cw', name: 'Copywriter', skills: [] },
-    { id: 'nar', name: 'Narrator', narrates: true }, { id: 'des', name: 'Designer', studio: true }, { id: 'x' },
+    { id: 'nar', name: 'Narrator', narrates: true }, { id: 'des', name: 'Designer', studio: true }, { id: 'pt', name: 'PromptTuner', tunes_prompts: true }, { id: 'x' },
   ]);
 
   test('catalog, status and cards', () => {

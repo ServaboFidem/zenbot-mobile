@@ -36,6 +36,7 @@ export interface BotLite {
   skills: string[];
   narrates: boolean;
   tunes_skills: boolean;
+  tunes_prompts: boolean;
   closed: boolean;
   studio: boolean;
 }
@@ -90,7 +91,7 @@ export function readFit(v: unknown): Fit | null {
 export function readBots(body: unknown): BotLite[] {
   return (Array.isArray(body) ? body : []).map(obj).filter(b => str(b.id)).map(b => ({
     id: str(b.id), name: str(b.name) || str(b.id), skills: strs(b.skills), narrates: b.narrates === true,
-    tunes_skills: b.tunes_skills === true, closed: b.closed === true, studio: b.studio === true,
+    tunes_skills: b.tunes_skills === true, tunes_prompts: b.tunes_prompts === true, closed: b.closed === true, studio: b.studio === true,
   }));
 }
 
@@ -115,8 +116,8 @@ export function statusLine(s: TunerStatus | null): string {
 /** "From github.com/o/r · MIT", agentskills.finance when the suggestion names no source. */
 export const cardSource = (s: Suggestion): string => [`From ${s.source || 'agentskills.finance'}`, s.license].filter(Boolean).join(' · ');
 
-/** The bots a skill may be given to: not the Narrator, SkillTuner, a closed bot or a studio bot. */
-export const offeredBots = (bots: BotLite[]): BotLite[] => bots.filter(b => !b.narrates && !b.tunes_skills && !b.closed && !b.studio);
+/** The bots a skill may be given to: not the Narrator, SkillTuner, PromptTuner, a closed bot or a studio bot. */
+export const offeredBots = (bots: BotLite[]): BotLite[] => bots.filter(b => !b.narrates && !b.tunes_skills && !b.tunes_prompts && !b.closed && !b.studio);
 
 /** The bots ticked at first: those the fit proposed, among the offered ones. */
 export function initialPicks(bots: BotLite[], fit: Fit | null): string[] {
