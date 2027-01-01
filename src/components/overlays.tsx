@@ -1,42 +1,79 @@
-// What sits over the screens: the new-approval banner, the toast, the working strip and the offline bar.
-import { router } from 'expo-router';
+// What sits over the screens: the new-approval and doorbell banners, the toast, the working strip and the offline bar.
+import { router, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Animated, Linking, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { describe } from '@/lib/approvals';
 import { strip } from '@/lib/sessions';
-import { clock } from '@/lib/time';
+import { ago, clock } from '@/lib/time';
 import { useTheme } from '@/lib/theme';
 import { useApp } from '@/state/app';
 import { ASSISTANT_ID, useChat } from '@/state/chat';
+import { useUnifi } from '@/state/unifi';
 import { Icon } from './Icon';
 import { Button, Enso, IconButton, Screen, StateIcon, T } from './ui';
 import type { ReactNode } from 'react';
+import type { IconName } from '@/lib/icon-paths';
+import { SignedOut } from '@/lib/http';
 import { botName } from './names';
+import { sentenceOf } from './settings';
 
-export function ApprovalBanner() {
-  const t = useTheme();
+/** The banners over the ready screens, an approval above a ring, as the approval is waited on. */
+export function Banners() {
   const insets = useSafeAreaInsets();
+  return (
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 8, right: 8, top: insets.top + 8, zIndex: 20, gap: 8 }}>
+      <ApprovalBanner />
+      <RingBanner />
+    </View>
+  );
+}
+
+function Banner({ icon, title, line, action, onOpen, onDismiss }: {
+  icon: IconName; title: string; line: string; action: string; onOpen: () => void; onDismiss: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <View accessibilityLiveRegion="polite" style={{
+      flexDirection: 'row', alignItems: 'center', gap: 12,
+      paddingVertical: 12, paddingLeft: 14, paddingRight: 4, borderRadius: 12, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border,
+      shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8,
+    }}>
+      <Icon name={icon} color={t.warningText} />
+      <Pressable onPress={onOpen} style={{ flex: 1, minWidth: 0 }}>
+        <T style={{ fontSize: 14, fontWeight: '600' }}>{title}</T>
+        <T muted style={{ fontSize: 13 }} numberOfLines={2}>{line}</T>
+      </Pressable>
+      <Button label={action} height={36} onPress={onOpen} />
+      <IconButton name="dismiss" label="Dismiss" size={36} color={t.muted} onPress={onDismiss} />
+    </View>
+  );
+}
+
+function ApprovalBanner() {
   const { banner, dismissBanner } = useApp();
   const { bots } = useChat();
   if (!banner) return null;
   const open = () => { dismissBanner(); router.push({ pathname: '/approval/[id]', params: { id: banner.id } }); };
-  return (
-    <View accessibilityLiveRegion="polite" style={{
-      position: 'absolute', left: 8, right: 8, top: insets.top + 8, zIndex: 20, flexDirection: 'row', alignItems: 'center', gap: 12,
-      paddingVertical: 12, paddingLeft: 14, paddingRight: 4, borderRadius: 12, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border,
-      shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8,
-    }}>
-      <Icon name="shield_checkmark" color={t.warningText} />
-      <Pressable onPress={open} style={{ flex: 1, minWidth: 0 }}>
-        <T style={{ fontSize: 14, fontWeight: '600' }}>New approval</T>
-        <T muted style={{ fontSize: 13 }} numberOfLines={2}>{botName(bots, banner.bot_id)} {describe(banner).what}</T>
-      </Pressable>
-      <Button label="Review" height={36} onPress={open} />
-      <IconButton name="dismiss" label="Dismiss" size={36} color={t.muted} onPress={dismissBanner} />
-    </View>
-  );
+  return <Banner icon="shield_checkmark" title="New approval" line={`${botName(bots, banner.bot_id)} ${describe(banner).what}`} action="Review" onOpen={open} onDismiss={dismissBanner} />;
+}
+
+/** Someone rang. View shows the cameras and leaves the ring unread; Dismiss marks it read on the computer too. */
+function RingBanner() {
+  const pathname = usePathname();
+  const { showToast } = useApp();
+  const { ring, hideRing, markRead } = useUnifi();
+  if (!ring) return null;
+  const view = () => {
+    hideRing();
+    if (pathname === '/unifi') router.setParams({ tab: 'cameras' });
+    else router.push({ pathname: '/unifi', params: { tab: 'cameras' } });
+  };
+  const dismiss = () => {
+    markRead(ring.id).catch(e => { if (!(e instanceof SignedOut)) showToast(sentenceOf(e, 'The ring could not be marked read.')); });
+  };
+  return <Banner icon="alert" title={['Doorbell', ago(ring.occurred_at)].filter(Boolean).join(' · ')} line={ring.summary} action="View" onOpen={view} onDismiss={dismiss} />;
 }
 
 export function Toast() {

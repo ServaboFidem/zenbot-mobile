@@ -1,10 +1,11 @@
 // Settings › Memory › Dreaming: the switch, how long the computer must be idle, where it stands, Dream now, and the
 // facts it learned, each with Forget. The dreaming model is chosen on the computer. Read every 5 s while open, and the
-// facts again when a dream ends or the count moves. Fact text is plain text.
+// facts again when a dream ends or the count moves. Fact text is plain text. Then the Obsidian knowledgebase.
 import { useFocusEffect } from 'expo-router';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 
+import { ObsidianSection } from '@/components/ObsidianSection';
 import { MainScreen } from '@/components/overlays';
 import { ConfirmSheet } from '@/components/Sheet';
 import { OFFLINE, Section, Stepper, SwitchRow, sentenceOf } from '@/components/settings';
@@ -132,6 +133,7 @@ export default function Memory() {
             <T muted style={{ fontSize: 13 }}>{PRIVACY}</T>
           </Section>
         )}
+        <ObsidianSection />
         {!!facts && (
           <Section title="What dreaming learned">
             {!facts.length ? <T muted>Nothing yet.</T> : facts.map((f, i) => (

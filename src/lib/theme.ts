@@ -7,6 +7,8 @@ const light = {
   successText: '#0e6027', successTint: '#f1faf1', approveFill: '#107c10',
   warningText: '#835b00', warningTint: '#fff8e6', dangerText: '#b10e1c', dangerFill: '#c50f1f', dangerTint: '#fdf3f4',
   code: '#f3f3f3', plate: 'transparent', scrim: 'rgba(0,0,0,0.4)', toast: '#242424', stripe: 'rgba(0,0,0,0.04)',
+  // the two lines of a chart, told apart by colour-blind readers too
+  download: '#0f6cbd', upload: '#b35c00',
   onFill: '#ffffff', dark: false,
 };
 
@@ -16,6 +18,7 @@ const dark: typeof light = {
   successText: '#54b054', successTint: '#0d2a12', approveFill: '#107c10',
   warningText: '#f2c661', warningTint: '#33270a', dangerText: '#e37d86', dangerFill: '#c50f1f', dangerTint: '#3b1215',
   code: '#0a0a0a', plate: '#ececec', scrim: 'rgba(0,0,0,0.6)', toast: '#3d3d3d', stripe: 'rgba(255,255,255,0.05)',
+  download: '#479ef5', upload: '#c27a2c',
   onFill: '#ffffff', dark: true,
 };
 

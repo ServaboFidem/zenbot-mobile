@@ -26,6 +26,8 @@ export const KINDS: { kind: string; label: string }[] = [
   { kind: 'settings', label: 'Settings' },
   { kind: 'calendar', label: 'Calendar' },
   { kind: 'mcp', label: 'MCP' },
+  { kind: 'unifi', label: 'UniFi' },
+  { kind: 'prompttuner', label: 'Prompt refinements' },
 ];
 
 export const ledgerPath = (kind: string): string => `/ledger?n=${LIMIT}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`;

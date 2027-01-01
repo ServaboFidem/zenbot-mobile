@@ -10,13 +10,16 @@ import { BotTile, Card, Enso, IconButton, SectionLabel, T } from '@/components/u
 import { recentRows } from '@/lib/conversations';
 import { readRooms, roomRows, roomsLink, type Room } from '@/lib/rooms';
 import { useTheme } from '@/lib/theme';
+import { NETWORK_ENGINEER_ID } from '@/lib/unifi';
 import { useApp, usePending } from '@/state/app';
 import { ASSISTANT_ID, chattable, useChat } from '@/state/chat';
+import { useUnifi } from '@/state/unifi';
 
 export default function ChatList() {
   const t = useTheme();
   const { bots, loadBots, conversations, open, syncSessions, recent, loadRecent, openChat } = useChat();
   const { connection, load } = useApp();
+  const { on: unifiOn } = useUnifi();
   const pending = usePending();
   const [refreshing, setRefreshing] = useState(false);
   const [rooms, setRooms] = useState<Room[] | null>(null); // null: not read yet
@@ -30,7 +33,8 @@ export default function ChatList() {
 
   const zen = conversations[ASSISTANT_ID];
   const last = zen?.exchanges.filter(x => x.reply && x.outcome !== 'routed').at(-1);
-  const others = bots.filter(b => b.id !== ASSISTANT_ID && chattable(b));
+  // NetworkEngineer has nothing to look at while UniFi is off
+  const others = bots.filter(b => b.id !== ASSISTANT_ID && chattable(b) && (b.id !== NETWORK_ENGINEER_ID || unifiOn));
   const rows = recentRows(recent, id => {
     const b = bots.find(x => x.id === id);
     return b && chattable(b) ? (id === ASSISTANT_ID ? 'ZenBot' : b.name) : null;

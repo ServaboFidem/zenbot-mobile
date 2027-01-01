@@ -5,7 +5,7 @@ import {
 import type { Approval } from './approvals';
 import { emptyLive } from './chat';
 
-const bots = [{ id: 'personal-assistant', name: 'ZenBot' }, { id: 'cw', name: 'Copywriter' }, { id: 'scout', name: 'Scout', closed: true }, { id: 'nar', name: 'Narrator', narrates: true }];
+const bots = [{ id: 'personal-assistant', name: 'ZenBot' }, { id: 'cw', name: 'Copywriter' }, { id: 'scout', name: 'Scout', closed: true }, { id: 'nar', name: 'Narrator', narrates: true }, { id: 'pt', name: 'PromptTuner', tunes_prompts: true }];
 
 describe('rooms', () => {
   const room = readRoom({

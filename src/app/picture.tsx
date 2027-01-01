@@ -1,5 +1,5 @@
-// One picture over the whole screen, from a chat or a room: pinch, drag and double tap to look closer, and Share and
-// Save to phone, which fetch the original rather than the copy shown.
+// One picture over the whole screen, from a chat, a room or a camera: pinch, drag and double tap to look closer, and
+// Share and Save to phone, which fetch the original rather than the copy shown. A camera's picture has neither.
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFileActions } from '@/components/FileActions';
 import { SpinnerRing } from '@/components/overlays';
 import { IconButton, T } from '@/components/ui';
-import { CANT_SHOW, isAttachmentPath, type ViewerParams } from '@/lib/attachments';
+import { CANT_SHOW, isAttachmentPath, isCameraPath, type ViewerParams } from '@/lib/attachments';
 import { MOTION_MS, useTheme } from '@/lib/theme';
 import { TAP_SCALE, within, zoomAt, type Place, type Size } from '@/lib/zoom';
 import { useApp } from '@/state/app';
@@ -25,7 +25,8 @@ export default function Picture() {
   const { show = '', original = '', name = '' } = useLocalSearchParams<Partial<Record<keyof ViewerParams, string>>>();
   const { busy, line, run } = useFileActions();
   const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading');
-  const canShow = !!client && isAttachmentPath(show) && state !== 'failed';
+  const camera = isCameraPath(show);
+  const canShow = !!client && (camera || isAttachmentPath(show)) && state !== 'failed';
   const canFetch = isAttachmentPath(original) && !busy;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#000' }}>
@@ -45,8 +46,12 @@ export default function Picture() {
             <T numberOfLines={1} style={{ color: t.onFill }}>{name}</T>
           </View>
           {busy && <SpinnerRing color={t.onFill} />}
-          <IconButton name="share_android" label="Share" color={t.onFill} disabled={!canFetch} onPress={() => void run('share', original, name)} />
-          <IconButton name="arrow_download" label="Save to phone" color={t.onFill} disabled={!canFetch} onPress={() => void run('save', original, name)} />
+          {!camera && (
+            <>
+              <IconButton name="share_android" label="Share" color={t.onFill} disabled={!canFetch} onPress={() => void run('share', original, name)} />
+              <IconButton name="arrow_download" label="Save to phone" color={t.onFill} disabled={!canFetch} onPress={() => void run('save', original, name)} />
+            </>
+          )}
         </View>
         {!!line && (
           <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 12, paddingBottom: 12 }}>

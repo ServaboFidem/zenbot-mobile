@@ -24,8 +24,8 @@ import { useChat, type Bot } from '@/state/chat';
 const OFFLINE = "Your computer can't be reached. Try again when it's back.";
 const KINDS: { kind: Kind; label: string }[] = [{ kind: 'weekly', label: 'Weekly' }, { kind: 'daily', label: 'Daily' }, { kind: 'interval', label: 'Every N hours' }];
 const is24Hour = (): boolean => !Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
-/** Bots a routine can run on: the computer refuses the narrator and SkillTuner, which take no task. */
-const schedulable = (b: Bot) => !b.narrates && !b.tunes_skills;
+/** Bots a routine can run on: the computer refuses the narrator, SkillTuner and PromptTuner, which take no task. */
+const schedulable = (b: Bot) => !b.narrates && !b.tunes_skills && !b.tunes_prompts;
 
 const sentenceOf = (e: unknown, fallback: string): string =>
   e instanceof Unreachable ? OFFLINE : e instanceof HttpError && e.detail ? e.detail : fallback;

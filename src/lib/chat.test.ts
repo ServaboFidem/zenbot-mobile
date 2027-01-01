@@ -10,6 +10,7 @@ describe('fold', () => {
     expect(live.steps).toEqual([{ key: '1', tool: 'shell', detail: 'ls -la', done: true, ok: true }]);
     expect(live.text).toBe('Done.');
     expect(stepsSummary(live.steps)).toBe('1 step · ran a command');
+    expect(stepsSummary([{ key: '4', tool: 'unifi_status', detail: '', done: false, ok: true }])).toBe('checked your network…');
   });
   it('ignores an empty assistant turn (a step that only called tools)', () => {
     const live = fold({ ...emptyLive(), text: 'Earlier.' }, { kind: 'turn', data: { role: 'assistant', content: '' } });
@@ -107,6 +108,10 @@ describe('chattable', () => {
   it('leaves out bots that take no tasks', () => {
     expect(chattable({})).toBe(true);
     for (const k of ['narrates', 'tunes_skills', 'tunes_prompts', 'closed', 'studio']) expect(chattable({ [k]: true })).toBe(false);
+  });
+  it('keeps NetworkEngineer, closed as it is', () => {
+    expect(chattable({ id: 'network-engineer', closed: true })).toBe(true);
+    expect(chattable({ id: 'event-scout', closed: true })).toBe(false);
   });
 });
 
